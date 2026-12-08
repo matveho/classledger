@@ -1,28 +1,75 @@
 import { balance, formatDate, money, type Document } from './model'
 
-export function escapeHtml(value: string): string { return value.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!)) }
-const e=escapeHtml
-const paragraphs=(text:string)=>text.split(/\n\s*\n/).filter(t=>t.trim()).map(p=>`<p>${e(p).replace(/\n/g,'<br>')}</p>`).join('')
-const reportText=(text:string)=>text.split(/\n\s*\n/).filter(t=>t.trim()).map(block=>{
-  const [first,...rest]=block.split('\n')
-  return rest.length&&/^[A-Za-z]+ \d{1,2}, \d{4}/.test(first)?`<div class="entry"><h3>${e(first)}</h3>${paragraphs(rest.join('\n'))}</div>`:paragraphs(block)
-}).join('')
+export function escapeHtml(value: string): string {
+  return value.replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
+  )
+}
+const e = escapeHtml
+const paragraphs = (text: string) =>
+  text
+    .split(/\n\s*\n/)
+    .filter((t) => t.trim())
+    .map((p) => `<p>${e(p).replace(/\n/g, '<br>')}</p>`)
+    .join('')
+function reportText(text: string): string {
+  return text
+    .split(/\n\s*\n/)
+    .filter((t) => t.trim())
+    .map((block) => {
+      const [first, ...rest] = block.split('\n')
+      return rest.length && /^[A-Za-z]+ \d{1,2}, \d{4}/.test(first)
+        ? `<div class="entry"><h3>${e(first)}</h3>${paragraphs(rest.join('\n'))}</div>`
+        : paragraphs(block)
+    })
+    .join('')
+}
+
 export function documentHtml(d: Document, fonts = ''): string {
-  const issuer=`<div><strong>${e(d.issuer.teacherName)}</strong>${d.issuer.email?`<div>${e(d.issuer.email)}</div>`:''}${d.issuer.address?`<div>${e(d.issuer.address).replace(/\n/g,'<br>')}</div>`:''}</div>`
-  const head=`<header><div><div class="eyebrow">${d.kind==='report'?'PROGRAMMING · PROGRESS REPORT':'INVOICE'}</div><h1>${d.kind==='report'?e(d.studentName):e(d.number)}</h1><div class="period">${d.kind==='report'?`${formatDate(d.from)} – ${formatDate(d.to)}`:formatDate(d.date)}</div></div>${issuer}</header>`
-  let body=''
-  if(d.kind==='report') body=`<div class="recipient">Prepared for ${e(d.recipient.name)}</div>${d.message.trim()?`<section class="personal-message">${paragraphs(d.message)}</section>`:''}<section><h2>What we worked on</h2>${reportText(d.summary)||'<p>No lesson summary recorded.</p>'}</section>${d.progress.trim()?`<section><h2>Progress</h2>${reportText(d.progress)}</section>`:''}${d.nextSteps.trim()?`<section><h2>Next steps</h2>${paragraphs(d.nextSteps)}</section>`:''}`
-  else {
-    const m=(n:number)=>money(n,d.issuer.currency)
-    body=`<div class="invoice-meta"><div><span class="muted">Bill to</span><strong>${e(d.recipient.family)}</strong><div>${e(d.recipient.name)}</div><div>${e(d.recipient.email)}</div></div><div><span class="muted">Payment due</span><strong>${formatDate(d.dueDate)}</strong><div>${e(d.issuer.currency)}</div></div></div><table><thead><tr><th>Lesson</th><th class="amount">Amount</th></tr></thead><tbody>${d.items.map(i=>`<tr><td>${e(i.description)}</td><td class="amount">${m(i.amountCents)}</td></tr>`).join('')}</tbody></table><div class="totals"><div><span>Subtotal</span><span>${m(d.items.reduce((n,i)=>n+i.amountCents,0))}</span></div>${d.creditCents?`<div><span>Credit</span><span>−${m(d.creditCents)}</span></div>`:''}${d.issuer.taxPercent?`<div><span>${e(d.issuer.taxName||'Tax')} (${d.issuer.taxPercent}%)</span><span>${m(d.taxCents)}</span></div>`:''}<div class="total"><strong>Total</strong><strong>${m(d.totalCents)}</strong></div>${d.payments.length?`<div><span>Payments received</span><span>${m(d.totalCents-balance(d))}</span></div><div class="total"><strong>Balance due</strong><strong>${m(balance(d))}</strong></div>`:''}</div>${d.issuer.paymentInstructions?`<section><h2>Payment</h2>${paragraphs(d.issuer.paymentInstructions)}</section>`:''}${d.notes?`<section><h2>Notes</h2>${paragraphs(d.notes)}</section>`:''}`
+  const metadata = (pairs: [string, string][]) =>
+    `<dl>${pairs.map(([key, value]) => `<dt>${e(key)}</dt><dd>${e(value)}</dd>`).join('')}</dl>`
+  let body: string
+  if (d.kind === 'report') {
+    body = `<header><h1>PROGRAMMING REPORT</h1>${metadata([
+      ['Student', d.studentName],
+      ['Period', `${formatDate(d.from)} – ${formatDate(d.to)}`],
+    ])}</header>
+      ${d.message.trim() ? `<section class="message">${paragraphs(d.message)}</section>` : ''}
+      <section><h2>LESSONS</h2>${reportText(d.summary) || '<p>No lesson summary recorded.</p>'}</section>
+      ${d.progress.trim() ? `<section><h2>PROGRESS</h2>${reportText(d.progress)}</section>` : ''}
+      ${d.nextSteps.trim() ? `<section><h2>NEXT STEPS</h2>${paragraphs(d.nextSteps)}</section>` : ''}
+      <footer><strong>${e(d.issuer.teacherName)}</strong>${d.issuer.email ? `<br>${e(d.issuer.email)}` : ''}</footer>`
+  } else {
+    const m = (n: number) => money(n, d.issuer.currency)
+    body = `<header><h1>INVOICE ${e(d.number)}</h1>${metadata([
+      ['From', d.issuer.teacherName],
+      [
+        'Bill to',
+        `${d.recipient.family}${d.recipient.name !== d.recipient.family ? ` / ${d.recipient.name}` : ''}`,
+      ],
+      ['Issued', formatDate(d.date)],
+      ['Due', formatDate(d.dueDate)],
+    ])}${d.issuer.address ? `<p class="address">${e(d.issuer.address).replace(/\n/g, '<br>')}</p>` : ''}</header>
+      <table><thead><tr><th>LESSON</th><th class="amount">${e(d.issuer.currency)}</th></tr></thead><tbody>${d.items.map((i) => `<tr><td>${e(i.description)}</td><td class="amount">${m(i.amountCents)}</td></tr>`).join('')}</tbody></table>
+      <div class="totals"><div><span>Subtotal</span><span>${m(d.items.reduce((n, i) => n + i.amountCents, 0))}</span></div>${d.creditCents ? `<div><span>Credit</span><span>−${m(d.creditCents)}</span></div>` : ''}${d.issuer.taxPercent ? `<div><span>${e(d.issuer.taxName || 'Tax')} (${d.issuer.taxPercent}%)</span><span>${m(d.taxCents)}</span></div>` : ''}<div class="total"><strong>Total</strong><strong>${m(d.totalCents)}</strong></div>${d.payments.length ? `<div><span>Paid</span><span>${m(d.totalCents - balance(d))}</span></div><div class="total"><strong>Balance</strong><strong>${m(balance(d))}</strong></div>` : ''}</div>
+      ${d.issuer.paymentInstructions ? `<section><h2>PAYMENT</h2>${paragraphs(d.issuer.paymentInstructions)}</section>` : ''}${d.notes ? `<section><h2>NOTES</h2>${paragraphs(d.notes)}</section>` : ''}${d.issuer.email ? `<footer>${e(d.issuer.email)}</footer>` : ''}`
   }
   return `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:"><title>${e(d.title)}</title><style>${fonts}
-  @page{size:letter;margin:18mm 17mm 20mm}*{box-sizing:border-box}body{margin:0;color:#20312d;font:11pt/1.55 'Segoe UI',Arial,sans-serif;overflow-wrap:anywhere}header{display:flex;justify-content:space-between;gap:30px;border-bottom:2px solid #287061;padding-bottom:22px;margin-bottom:24px}header>div:last-child{text-align:right;font-size:9pt;max-width:43%}.eyebrow{font-size:8pt;letter-spacing:1.4px;color:#47766a;font-weight:700}h1{font-size:27pt;line-height:1.2;margin:8px 0;font-weight:650}h2{font-size:12pt;margin:0 0 10px;color:#205f50;break-after:avoid}p{margin:0 0 13px;white-space:normal;orphans:3;widows:3}.muted{color:#64746f;font-size:10pt}.recipient{margin-bottom:26px;color:#52635e}section{margin:0 0 24px}table{width:100%;border-collapse:collapse;font-size:10pt}th{text-align:left;border-bottom:1px solid #8da69e;color:#52635e;padding:10px 0}td{padding:13px 10px 13px 0;border-bottom:1px solid #dde5e1;vertical-align:top}tr{break-inside:avoid}thead{display:table-header-group}.amount{text-align:right;white-space:nowrap;padding-left:14px}.invoice-meta{display:flex;justify-content:space-between;margin-bottom:24px;gap:24px}.invoice-meta strong,.invoice-meta span{display:block}.totals{margin:20px 0 30px auto;max-width:310px;break-inside:avoid}.totals>div{display:flex;justify-content:space-between;gap:20px;padding:5px 0}.total{border-top:1px solid #bccdc5;margin-top:6px;padding-top:10px!important} .void{padding:12px;border:1px solid #b66;color:#922;margin-bottom:20px}
-  body{font-family:PlexSerif,Georgia,serif;font-size:10.6pt;line-height:1.62;color:#243a34}header{font-family:PlexSans,'Segoe UI',sans-serif;border-bottom:1.5px solid #235e50;padding-bottom:21px;margin-bottom:19px}header>div:last-child{font-size:8.4pt;line-height:1.6;padding-top:3px}header strong{font-weight:600}h1{font-family:PlexSans,'Segoe UI',sans-serif;font-size:29pt;letter-spacing:-.8px;font-weight:600;margin:6px 0 9px}.eyebrow{font-size:7.2pt;letter-spacing:1px}.period{font:8.4pt/1.5 PlexMono,monospace;color:#576f64}.recipient{font:8.7pt PlexSans,sans-serif;color:#576f64;margin-bottom:22px}h2{font:600 10pt/1.5 PlexSans,sans-serif;color:#235e50;border-top:1px solid #d7e2da;padding-top:10px;margin:0 0 12px;break-after:avoid}h3{font:600 9.3pt/1.5 PlexSans,sans-serif;margin:0 0 4px;break-after:avoid;color:#344a40}.entry{margin-bottom:15px}.entry p{margin-bottom:0}.personal-message{margin-bottom:24px}.personal-message p{font-size:11pt}section{margin-bottom:24px}p{orphans:3;widows:3}table,.invoice-meta,.totals{font-family:PlexSans,sans-serif}table{font-size:9.6pt}.totals .total{font-size:12pt}.amount{font-variant-numeric:tabular-nums}body.invoice{font-family:PlexSans,sans-serif}@media screen{body{padding:32px;max-width:816px;margin:auto}header{gap:15px}h1{font-size:27pt}}
-  </style></head><body class="${d.kind}">${d.voidedAt?`<div class="void">VOID · ${e(d.voidReason)}</div>`:''}${head}${body}</body></html>`
+    @page{size:letter;margin:18mm 18mm 20mm}
+    *{box-sizing:border-box}body{margin:0;color:#171717;font:10pt/1.55 PlexMono,'Courier New',monospace;overflow-wrap:anywhere;font-synthesis:none}
+    h1{font-size:13pt;line-height:1.4;font-weight:600;margin:0 0 18px}header{border-bottom:1px solid #333;padding-bottom:16px;margin-bottom:23px}dl{display:grid;grid-template-columns:74px 1fr;gap:4px 12px;margin:0;font-size:9.5pt}dt,dd{margin:0}dt{color:#555}dd{font-weight:400}
+    h2{font-size:10pt;font-weight:600;margin:0 0 10px;break-after:avoid}h3{font-size:9.5pt;font-weight:600;margin:0 0 5px;break-after:avoid}p{margin:0 0 12px;orphans:3;widows:3}section{margin-bottom:24px}.entry{margin-bottom:15px}.entry p{margin-bottom:0}.message{margin-bottom:25px}footer{border-top:1px solid #aaa;padding-top:12px;font-size:9pt;line-height:1.6;break-inside:avoid}
+    table{width:100%;border-collapse:collapse;font-size:9pt}th{text-align:left;font-size:9pt;padding:8px 0;border-bottom:1px solid #333}td{padding:12px 10px 12px 0;vertical-align:top;border-bottom:1px solid #ccc}thead{display:table-header-group}tr{break-inside:avoid}.amount{text-align:right;white-space:nowrap;padding-left:16px}.totals{max-width:300px;margin:20px 0 28px auto;break-inside:avoid}.totals>div{display:flex;justify-content:space-between;gap:20px;padding:3px 0}.total{border-top:1px solid #333;margin-top:7px;padding-top:8px!important}.address{font-size:9pt;margin-top:12px;margin-bottom:0}.void{border:1px solid #333;padding:10px;margin-bottom:20px;font-weight:600}
+    @media screen{body{padding:32px;max-width:816px;margin:auto}}
+    </style></head><body>${d.voidedAt ? `<p class="void">VOID: ${e(d.voidReason)}</p>` : ''}${body}</body></html>`
 }
+
 export function emailText(d: Document): string {
-  const greeting=`Hello ${d.recipient.name || 'there'},`
-  const content=d.kind==='report'?`Please find ${d.studentName}'s programming report for ${formatDate(d.from)} to ${formatDate(d.to)} attached.`:`Please find invoice ${d.number} attached. The total is ${money(d.totalCents,d.issuer.currency)}, due ${formatDate(d.dueDate)}.${d.issuer.paymentInstructions?`\n\n${d.issuer.paymentInstructions}`:''}`
-  return `To: ${d.recipient.email}\nSubject: ${d.kind==='report'?`${d.studentName} — programming progress report`: `Invoice ${d.number} — ${d.recipient.family}`}\n\n${greeting}\n\n${content}\n\n${d.issuer.teacherName}`
+  const greeting = `Hello ${d.recipient.name || 'there'},`
+  const content =
+    d.kind === 'report'
+      ? `Please find ${d.studentName}'s programming report for ${formatDate(d.from)} to ${formatDate(d.to)} attached.`
+      : `Please find invoice ${d.number} attached. The total is ${money(d.totalCents, d.issuer.currency)}, due ${formatDate(d.dueDate)}.${d.issuer.paymentInstructions ? `\n\n${d.issuer.paymentInstructions}` : ''}`
+  return `To: ${d.recipient.email}\nSubject: ${d.kind === 'report' ? `${d.studentName} — programming progress report` : `Invoice ${d.number} — ${d.recipient.family}`}\n\n${greeting}\n\n${content}\n\n${d.issuer.teacherName}`
 }
