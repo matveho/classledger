@@ -1,6 +1,6 @@
 # Release verification
 
-Target: ClassLedger 1.1.0, Windows x64. Verified on Windows 11 on December 7, 2026 (December 8 UTC).
+Target: ClassLedger 1.1.1, Windows x64. Verified on Windows 11 on December 7, 2026 (December 8 UTC).
 
 ## Automated coverage
 
@@ -8,7 +8,7 @@ Target: ClassLedger 1.1.0, Windows x64. Verified on Windows 11 on December 7, 20
 
 `npm run test:app` passes the original setup-to-report/payment workflow, including restart and restore. It also checks collapsed student details and the absence of rate fields in lessons.
 
-`node scripts/verify-feedback.mjs` passes against both the development build and packaged Windows executable. It exercises student contact forms, CC enabled/disabled, both report and invoice editing in the combined preview, real PDF export, sent tracking, report voiding without a confirmation, cancellation and acceptance of permanent deletion, deletion of void documents, weekly classes, students and families, and the 920×650 window. No renderer exceptions were recorded.
+`node scripts/verify-feedback.mjs` passes against both the development build and packaged Windows executable. It exercises student contact forms, CC enabled/disabled, both report and invoice editing in the combined preview, real PDF export, sent tracking, report voiding without a confirmation, cancellation and acceptance of permanent deletion, deletion of void documents, weekly classes, students and families, and the 920×650 window. Native context-menu requests are exercised for each record type, including editable fields and the sandboxed PDF preview; menu choices run through the real IPC and renderer action handlers. No renderer exceptions were recorded.
 
 Native save dialogs are supplied with test paths; real storage, export, clipboard and renderer implementations run. Tests use isolated profiles and fictional records.
 

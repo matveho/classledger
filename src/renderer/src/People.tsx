@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Plus, Pencil } from 'lucide-react'
 import { type Family, type Student } from '../../shared/model'
-import { Check, Field, Footer, Modal, Select, centsFrom, uid, useUi } from './ui'
+import { Check, Field, Footer, Modal, Select, centsFrom, uid, useUi, useRecordMenu } from './ui'
 
 export default function People() {
+  const recordMenu = useRecordMenu()
   const { state, run, mutate, busy } = useUi()
   const [family, setFamily] = useState<Family | null>(null),
     [student, setStudent] = useState<Student | null>(null),
@@ -22,7 +23,24 @@ export default function People() {
     })
   }
   return (
-    <Modal title="Students & families" guard={!!family || !!student}>
+    <Modal
+      title="Students & families"
+      guard={!!family || !!student}
+      onContextMenu={(e) => {
+        if (family && state.families.some((f) => f.id === family.id))
+          recordMenu(
+            e,
+            { kind: 'family', id: family.id, editing: true },
+            { deleted: () => setFamily(null) },
+          )
+        else if (student && state.students.some((s) => s.id === student.id))
+          recordMenu(
+            e,
+            { kind: 'student', id: student.id, editing: true },
+            { deleted: () => setStudent(null) },
+          )
+      }}
+    >
       <div className="modal-body">
         {!family && !student ? (
           <>
@@ -33,7 +51,13 @@ export default function People() {
             </div>
             {state.families.length ? (
               state.families.map((f) => (
-                <section className="person-group" key={f.id}>
+                <section
+                  className="person-group"
+                  key={f.id}
+                  onContextMenu={(e) =>
+                    recordMenu(e, { kind: 'family', id: f.id }, { open: () => setFamily({ ...f }) })
+                  }
+                >
                   <div className="section-head">
                     <div>
                       <h3>{f.name}</h3>
@@ -53,7 +77,22 @@ export default function People() {
                   {state.students
                     .filter((s) => s.familyId === f.id)
                     .map((s) => (
-                      <div className="student-row" key={s.id}>
+                      <div
+                        className="student-row"
+                        key={s.id}
+                        onContextMenu={(e) =>
+                          recordMenu(
+                            e,
+                            { kind: 'student', id: s.id },
+                            {
+                              open: () => {
+                                setStudent({ ...s })
+                                setEmails(s.emails.join(', '))
+                              },
+                            },
+                          )
+                        }
+                      >
                         <span>
                           {s.name}
                           {s.archived ? <span className="tag">Archived</span> : null}

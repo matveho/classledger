@@ -8,9 +8,10 @@ import {
   type Participant,
   type Series,
 } from '../../shared/model'
-import { Check, Field, Footer, Modal, Select, Textarea, uid, useUi } from './ui'
+import { Check, Field, Footer, Modal, Select, Textarea, uid, useUi, useRecordMenu } from './ui'
 
 export function LessonEditor({ initial }: { initial?: Lesson }) {
+  const recordMenu = useRecordMenu()
   const { state, run, mutate, close, busy } = useUi()
   const [lesson, setLesson] = useState<Lesson>(() =>
     initial
@@ -63,7 +64,16 @@ export function LessonEditor({ initial }: { initial?: Lesson }) {
     )
   }
   return (
-    <Modal title={initial ? 'Edit lesson' : 'Record lesson'} wide>
+    <Modal
+      title={initial ? 'Edit lesson' : 'Record lesson'}
+      wide
+      onContextMenu={
+        initial
+          ? (e) =>
+              recordMenu(e, { kind: 'lesson', id: initial.id, editing: true }, { deleted: close })
+          : undefined
+      }
+    >
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -260,13 +270,27 @@ export function LessonEditor({ initial }: { initial?: Lesson }) {
 }
 
 export function ScheduleEditor() {
+  const recordMenu = useRecordMenu()
   const { state, run, mutate, busy } = useUi(),
     [value, setValue] = useState<Series | null>(null)
   const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
   const set = <K extends keyof Series>(key: K, v: Series[K]) =>
     setValue((old) => (old ? { ...old, [key]: v } : old))
   return (
-    <Modal title="Weekly schedule" guard={!!value}>
+    <Modal
+      title="Weekly schedule"
+      guard={!!value}
+      onContextMenu={
+        value && state.series.some((s) => s.id === value.id)
+          ? (e) =>
+              recordMenu(
+                e,
+                { kind: 'series', id: value.id, editing: true },
+                { deleted: () => setValue(null) },
+              )
+          : undefined
+      }
+    >
       <div className="modal-body">
         {!value ? (
           <>
@@ -291,7 +315,17 @@ export function ScheduleEditor() {
             </div>
             {state.series.length ? (
               state.series.map((s) => (
-                <div className="record-row" key={s.id}>
+                <div
+                  className="record-row"
+                  key={s.id}
+                  onContextMenu={(e) =>
+                    recordMenu(
+                      e,
+                      { kind: 'series', id: s.id },
+                      { open: () => setValue(structuredClone(s)) },
+                    )
+                  }
+                >
                   <button className="list-row" onClick={() => setValue(structuredClone(s))}>
                     <div>
                       <strong>{s.title}</strong>

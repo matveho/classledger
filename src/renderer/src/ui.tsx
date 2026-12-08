@@ -7,9 +7,16 @@ import {
   useState,
   type InputHTMLAttributes,
   type ReactNode,
+  type MouseEvent,
+  type MouseEventHandler,
 } from 'react'
 import { X } from 'lucide-react'
-import type { Command, State } from '../../shared/model'
+import {
+  linkedInvoice,
+  type Command,
+  type State,
+  type ContextMenuRequest,
+} from '../../shared/model'
 
 export type Controls = {
   state: State
@@ -23,6 +30,72 @@ export type Controls = {
 }
 export const UiContext = createContext<Controls>(null!)
 export const useUi = () => useContext(UiContext)
+export function useRecordMenu(
+  override?: Pick<Controls, 'state' | 'busy' | 'run' | 'mutate' | 'notice'>,
+) {
+  const context = useUi()
+  const { state, busy, run, mutate, notice } = override || context
+  return (
+    event: Pick<MouseEvent, 'preventDefault' | 'stopPropagation' | 'target'> | null,
+    request: ContextMenuRequest,
+    options: { open?: () => void; deleted?: () => void; voided?: () => void } = {},
+  ) => {
+    event?.preventDefault()
+    event?.stopPropagation()
+    if (busy) return
+    const target = event?.target as HTMLElement | undefined
+    run(async () => {
+      const action = await window.ledger.contextMenu({
+        ...request,
+        editable: !!target?.closest('input,textarea,[contenteditable="true"]'),
+      })
+      if (action === 'open') options.open?.()
+      if (action === 'delete') {
+        const description =
+          request.kind === 'series'
+            ? 'this weekly class and its future scheduled lessons'
+            : request.kind === 'student'
+              ? 'this student and their lesson history'
+              : request.kind === 'family'
+                ? 'this family, its students, and their lesson history'
+                : request.kind === 'document'
+                  ? `this ${state.documents.find((d) => d.id === request.id)?.kind || 'document'}`
+                  : 'this lesson'
+        if (!window.confirm(`Are you sure you want to delete ${description}?`)) return
+        const type = (
+          {
+            lesson: 'deleteLesson',
+            document: 'deleteDocument',
+            student: 'deleteStudent',
+            family: 'deleteFamily',
+            series: 'deleteSeries',
+          } as const
+        )[request.kind]
+        await mutate({ type, id: request.id })
+        options.deleted?.()
+      }
+      if (action === 'export') {
+        const result = await window.ledger.exportPdf(request.id)
+        if (result) notice(`PDF saved to ${result.path}`)
+      }
+      if (action === 'copyEmail') {
+        await window.ledger.copyEmail(request.id)
+        notice('Email text copied. Attach the exported PDF in your email app.')
+      }
+      if (action === 'sent') {
+        const doc = state.documents.find((d) => d.id === request.id)!
+        const invoice = linkedInvoice(state, doc)
+        const sent = !!doc.sentAt && (!invoice || !!invoice.sentAt)
+        if (!sent || window.confirm('Clear the recorded sent date?'))
+          await mutate({ type: 'sent', id: request.id, sent: !sent })
+      }
+      if (action === 'void') {
+        await mutate({ type: 'void', id: request.id })
+        options.voided?.()
+      }
+    })
+  }
+}
 export function Field({
   label,
   ...props
@@ -114,11 +187,13 @@ export function Modal({
   children,
   wide = false,
   guard = true,
+  onContextMenu,
 }: {
   title: string
   children: ReactNode
   wide?: boolean
   guard?: boolean
+  onContextMenu?: MouseEventHandler<HTMLDialogElement>
 }) {
   const ref = useRef<HTMLDialogElement>(null),
     { close, busy, error, message } = useUi(),
@@ -141,6 +216,7 @@ export function Modal({
         dismiss()
       }}
       onChange={() => setDirty(true)}
+      onContextMenu={onContextMenu}
     >
       <div className="modal-head">
         <h2 id="dialog-title">{title}</h2>

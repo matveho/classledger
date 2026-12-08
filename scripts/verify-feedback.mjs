@@ -22,6 +22,34 @@ try {
     dialogs++
     return accept ? dialog.accept() : dialog.dismiss()
   })
+  await app.evaluate(({ Menu }) => {
+    globalThis.menuChoice = ''
+    globalThis.menuCount = 0
+    Menu.prototype.popup = function (options) {
+      globalThis.menuCount++
+      globalThis.menuItems = this.items.map((i) => ({
+        label: i.label,
+        role: i.role,
+        enabled: i.enabled,
+      }))
+      const item = this.items.find((i) => i.label === globalThis.menuChoice)
+      if (globalThis.menuChoice && (!item || !item.enabled))
+        throw new Error('Expected menu action unavailable: ' + globalThis.menuChoice)
+      item?.click(item, options.window, {})
+      options.callback?.()
+    }
+  })
+  const contextClick = async (locator, choice = '') => {
+    const count = await app.evaluate((_electron, choice) => {
+      globalThis.menuChoice = choice
+      return globalThis.menuCount
+    }, choice)
+    await locator.click({ button: 'right' })
+    await expect.poll(() => app.evaluate(() => globalThis.menuCount)).toBe(count + 1)
+    const items = await app.evaluate(() => globalThis.menuItems)
+    expect(items.some((i) => i.label === 'Delete…' && i.enabled)).toBe(true)
+    return items
+  }
   const fixture = JSON.parse(readFileSync(resolve('verification/app/final-state.json'), 'utf8'))
   const student = fixture.students[0],
     lesson = fixture.lessons.find((l) => l.status === 'completed')
@@ -58,24 +86,27 @@ try {
   await page.getByRole('button', { name: 'Close dialog' }).click()
 
   await page.getByLabel('Lesson month').fill(lesson.date.slice(0, 7))
-  await page.locator('.lesson-row').first().click()
+  await contextClick(page.locator('.lesson-row').first(), 'Edit')
   await expect(page.getByLabel('Progress / independence')).toBeHidden()
   await expect(page.getByLabel('Rate (CAD)', { exact: true })).toHaveCount(0)
+  const editMenu = await contextClick(page.getByLabel('Topic / project'))
+  expect(editMenu.some((i) => i.role === 'paste')).toBe(true)
+  expect(editMenu.some((i) => i.role === 'cut')).toBe(true)
   await page.screenshot({ path: join(output, 'lesson-folded.png') })
   await page.getByRole('button', { name: 'Close dialog' }).click()
   accept = false
-  await page.getByRole('button', { name: /Delete lesson:/ }).click()
+  await contextClick(page.locator('.lesson-row').first(), 'Delete…')
   await expect(page.locator('.lesson-row')).toHaveCount(1)
   accept = true
 
   await page.getByRole('button', { name: 'Parent report', exact: true }).click()
   await page.getByRole('button', { name: 'Create & preview', exact: true }).click()
   const beforeVoid = dialogs
-  await page.getByRole('button', { name: 'Void report', exact: true }).click()
+  await contextClick(page.frameLocator('iframe').locator('body'), 'Void report')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(dialogs).toBe(beforeVoid)
   await page.getByLabel('Show voided documents').check()
-  await page.getByRole('button', { name: /Delete report:/ }).click()
+  await contextClick(page.locator('.document-row').filter({ hasText: 'Jordan Rivera' }), 'Delete…')
   await expect(page.locator('.document-row')).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Report + invoice', exact: true }).click()
@@ -116,7 +147,7 @@ try {
   await page.getByRole('button', { name: 'Export PDF' }).click()
   await expect(page.locator('.success')).toContainText('PDF saved', { timeout: 15000 })
   await page.screenshot({ path: join(output, 'combined-preview.png') })
-  await page.getByRole('button', { name: 'Copy email' }).click()
+  await contextClick(page.frameLocator('iframe').locator('body'), 'Copy email')
   const email = await app.evaluate(({ clipboard }) => clipboard.readText())
   expect(email).toContain('Cc: jordan@example.com, jordan.school@example.com')
   expect(email).toContain('attached in one PDF')
@@ -133,7 +164,7 @@ try {
   await page.getByLabel('CC students on emails').uncheck()
   await page.getByRole('button', { name: 'Save settings' }).click()
   await page.locator('.document-row').filter({ hasText: 'Report + invoice' }).click()
-  await page.getByRole('button', { name: 'Copy email' }).click()
+  await contextClick(page.frameLocator('iframe').locator('body'), 'Copy email')
   expect(await app.evaluate(({ clipboard }) => clipboard.readText())).not.toContain('Cc:')
   await page.getByRole('button', { name: 'Close dialog' }).click()
   await page.screenshot({ path: join(output, 'workspace.png') })
@@ -143,23 +174,23 @@ try {
   )
   await page.screenshot({ path: join(output, 'workspace-small.png') })
 
-  await page.getByRole('button', { name: /Delete lesson:/ }).click()
+  await contextClick(page.locator('.lesson-row').first(), 'Delete…')
   await expect(page.locator('.lesson-row')).toHaveCount(0)
   await expect(page.locator('.document-row')).toHaveCount(2)
-  await page.getByRole('button', { name: /Delete report:/ }).click()
-  await page.getByRole('button', { name: /Delete invoice:/ }).click()
+  await contextClick(page.locator('.document-row').filter({ hasText: 'Jordan Rivera' }), 'Delete…')
+  await contextClick(page.locator('.document-row').filter({ hasText: 'CL-0001' }), 'Delete…')
   await expect(page.locator('.document-row')).toHaveCount(0)
   await page.getByRole('button', { name: 'Schedule', exact: true }).click()
   await page.getByRole('button', { name: 'Add weekly class' }).click()
   await page.getByRole('button', { name: 'Save schedule' }).click()
-  await page.getByRole('button', { name: /Delete weekly class:/ }).click()
+  await contextClick(page.locator('.list-row'), 'Delete…')
   await expect(page.getByRole('button', { name: /Delete weekly class:/ })).toHaveCount(0)
   await page.getByRole('button', { name: 'Close dialog' }).click()
   await page.getByRole('button', { name: 'Students', exact: true }).click()
-  await page.getByRole('button', { name: /Delete student:/ }).click()
+  await contextClick(page.locator('.student-row'), 'Delete…')
   await expect(page.getByRole('button', { name: /Delete student:/ })).toHaveCount(0)
   await page.getByRole('button', { name: `Edit ${fixture.families[0].name}`, exact: true }).click()
-  await page.getByRole('button', { name: 'Delete family' }).click()
+  await contextClick(page.getByLabel('Family name', { exact: true }), 'Delete…')
   await page.getByRole('button', { name: 'Close dialog' }).click()
   const final = await page.evaluate(() => window.ledger.state())
   expect(

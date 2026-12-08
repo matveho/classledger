@@ -6,9 +6,9 @@ The interface uses plain lists and square controls. Reports and invoices use an 
 
 ## Install
 
-Download the installer from [GitHub Releases](https://github.com/matveho/classledger/releases/latest) and run `ClassLedger-Setup-1.1.0.exe` on 64-bit Windows (verified on Windows 11). The installer creates Start menu and desktop shortcuts. It installs for the current Windows user without requiring a database, Node.js, or a web account.
+Download the installer from [GitHub Releases](https://github.com/matveho/classledger/releases/latest) and run `ClassLedger-Setup-1.1.1.exe` on 64-bit Windows (verified on Windows 11). The installer creates Start menu and desktop shortcuts. It installs for the current Windows user without requiring a database, Node.js, or a web account.
 
-The installer is unsigned. Windows may identify the publisher as unknown. From 1.1.0 onward, the app checks GitHub Releases for updates. Click **Update & restart** to download and install the newer version. Existing records remain in your Windows profile, and a safety backup is saved before installation. Uninstalling the app keeps those records and backups.
+The installer is unsigned. Windows may identify the publisher as unknown. From 1.1.1 onward, the app checks GitHub Releases for updates. Click **Update & restart** to download and install the newer version. Existing records remain in your Windows profile, and a safety backup is saved before installation. Uninstalling the app keeps those records and backups.
 
 ## Use
 
@@ -43,7 +43,7 @@ The renderer is sandboxed, has no Node.js access, and uses a small validated pre
 
 `npm run test:app` drives the real Electron app with a temporary data directory and fictional records. It substitutes only native file-picker results so it can verify actual PDF export, backup, and restore without manual path entry. Set `CLASSLEDGER_EXECUTABLE` to an installed executable to run the same workflow against an installed copy. `CLASSLEDGER_VERIFY_DATA` and `CLASSLEDGER_VERIFY_OUTPUT` select separate verification directories.
 
-Stable version tags such as `v1.1.0` run the Windows release workflow. It tests, builds, and publishes the installer, blockmap, checksums, and update manifest. See [releasing](docs/releasing.md).
+Stable version tags such as `v1.1.1` run the Windows release workflow. It tests, builds, and publishes the installer, blockmap, checksums, and update manifest. See [releasing](docs/releasing.md).
 
 The installer is written to `release/`. Build artifacts, test records, PDFs, and databases are excluded from Git. IBM Plex fonts are distributed under the [SIL Open Font License](resources/fonts/OFL.txt).
 

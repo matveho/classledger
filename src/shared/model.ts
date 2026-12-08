@@ -257,6 +257,15 @@ export type UpdateStatus = {
   percent: number
   error: string
 }
+export const contextMenuSchema = z.object({
+  kind: z.enum(['lesson', 'document', 'student', 'family', 'series']),
+  id,
+  editing: z.boolean().default(false),
+  dirty: z.boolean().default(false),
+  editable: z.boolean().default(false),
+})
+export type ContextMenuRequest = z.input<typeof contextMenuSchema>
+export type ContextAction = 'open' | 'delete' | 'export' | 'copyEmail' | 'sent' | 'void'
 export interface LedgerApi {
   state(): Promise<State>
   mutate(command: Command): Promise<State>
@@ -271,6 +280,8 @@ export interface LedgerApi {
   checkUpdate(): Promise<UpdateStatus>
   installUpdate(): Promise<void>
   onUpdate(callback: (status: UpdateStatus) => void): () => void
+  contextMenu(request: ContextMenuRequest): Promise<ContextAction | null>
+  onPreviewContextMenu(callback: () => void): () => void
 }
 
 export function localDay(date = new Date()): string {

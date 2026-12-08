@@ -23,7 +23,7 @@ import {
   type State,
   type Task,
 } from '../../shared/model'
-import { UiContext } from './ui'
+import { UiContext, useRecordMenu } from './ui'
 import People from './People'
 import { LessonEditor, ScheduleEditor } from './LessonEditor'
 import { DocumentEditor, GenerateDocument } from './Documents'
@@ -106,6 +106,7 @@ export default function App() {
     setState(next)
     return next
   }
+  const recordMenu = useRecordMenu({ state: state!, busy, run, mutate, notice: setMessage })
   if (!state)
     return (
       <main className="loading">
@@ -370,7 +371,17 @@ export default function App() {
             ) : (
               <div className="lesson-list">
                 {lessons.map((l) => (
-                  <div className="record-row" key={l.id}>
+                  <div
+                    className="record-row"
+                    key={l.id}
+                    onContextMenu={(e) =>
+                      recordMenu(
+                        e,
+                        { kind: 'lesson', id: l.id },
+                        { open: () => open({ kind: 'lesson', initial: l }) },
+                      )
+                    }
+                  >
                     <button
                       className={`lesson-row ${l.status === 'cancelled' ? 'cancelled' : ''}`}
                       onClick={() => open({ kind: 'lesson', initial: l })}
@@ -455,7 +466,17 @@ export default function App() {
             {documents.length ? (
               <div className="document-list">
                 {documents.map((d) => (
-                  <div className="record-row" key={d.id}>
+                  <div
+                    className="record-row"
+                    key={d.id}
+                    onContextMenu={(e) =>
+                      recordMenu(
+                        e,
+                        { kind: 'document', id: d.id },
+                        { open: () => open({ kind: 'document', id: d.id }) },
+                      )
+                    }
+                  >
                     <button
                       className="document-row"
                       onClick={() => open({ kind: 'document', id: d.id })}

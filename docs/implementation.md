@@ -19,6 +19,6 @@
 - [x] Permanent confirmed deletion, including voided documents and weekly schedules.
 - [x] GitHub release workflow and one-click updates with pre-install backups.
 
-Verification evidence and distribution limits are recorded in [verification.md](verification.md). Version 1.1.0 adds combined PDFs, student contacts and CC preferences, permanent deletion, and GitHub updates. Final delivery requires a clean worktree and matching local/remote commit IDs.
+Verification evidence and distribution limits are recorded in [verification.md](verification.md). Version 1.1.1 adds combined PDFs, student contacts and CC preferences, permanent deletion, and GitHub updates. Final delivery requires a clean worktree and matching local/remote commit IDs.
 
 Commits use short lowercase subjects and no bodies. No student data or generated personal documents belong in this repository.

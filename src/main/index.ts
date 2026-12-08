@@ -10,13 +10,21 @@ import {
   powerMonitor,
   shell,
   Tray,
+  type MenuItemConstructorOptions,
 } from 'electron'
 import { join, resolve } from 'node:path'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { Store } from './store'
 import { documentHtml, emailText } from '../shared/documents'
 import { fontFaces } from '../shared/fonts'
-import { localDay, pendingTasks, linkedInvoice, studentCc } from '../shared/model'
+import {
+  localDay,
+  pendingTasks,
+  linkedInvoice,
+  studentCc,
+  contextMenuSchema,
+  type ContextAction,
+} from '../shared/model'
 import { ZodError } from 'zod'
 import { autoUpdater } from 'electron-updater'
 import { Updates } from './updates'
@@ -137,6 +145,10 @@ else {
       })
       window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
       window.webContents.on('will-navigate', (e) => e.preventDefault())
+      window.webContents.on('context-menu', (_event, params) => {
+        if (params.frame && params.frame !== window?.webContents.mainFrame)
+          window?.webContents.send('ledger:previewContextMenu')
+      })
       window.on('close', (e) => {
         if (!quitting && store.get().settings.notifications && tray) {
           e.preventDefault()
@@ -169,6 +181,67 @@ else {
           }
         })
       handle('state', () => store.materialize())
+      handle('contextMenu', (request) => {
+        const c = contextMenuSchema.parse(request),
+          state = store.get()
+        const list =
+          c.kind === 'document'
+            ? state.documents
+            : c.kind === 'lesson'
+              ? state.lessons
+              : c.kind === 'student'
+                ? state.students
+                : c.kind === 'family'
+                  ? state.families
+                  : state.series
+        if (!list.some((r) => r.id === c.id)) throw new Error('Record not found.')
+        return new Promise<ContextAction | null>((resolve) => {
+          let selected: ContextAction | null = null
+          const item = (
+            label: string,
+            action: ContextAction,
+            enabled = true,
+          ): MenuItemConstructorOptions => ({
+            label,
+            enabled,
+            click: () => {
+              selected = action
+            },
+          })
+          const items: MenuItemConstructorOptions[] = c.editable
+            ? [
+                { role: 'undo' },
+                { role: 'redo' },
+                { type: 'separator' },
+                { role: 'cut' },
+                { role: 'copy' },
+                { role: 'paste' },
+                { role: 'selectAll' },
+                { type: 'separator' },
+              ]
+            : []
+          if (!c.editing) items.push(item(c.kind === 'document' ? 'Open' : 'Edit', 'open'))
+          if (c.kind === 'document') {
+            const doc = state.documents.find((d) => d.id === c.id)!
+            if (!doc.voidedAt) {
+              const invoice = linkedInvoice(state, doc)
+              const sent = !!doc.sentAt && (!invoice || !!invoice.sentAt)
+              items.push(
+                item('Export PDF…', 'export', !c.dirty),
+                item('Copy email', 'copyEmail', !c.dirty),
+                item(sent ? 'Undo sent' : 'Mark sent', 'sent', !c.dirty),
+              )
+              if (doc.kind === 'report') items.push(item('Void report', 'void'))
+            }
+          }
+          if (items.length && items.at(-1)?.type !== 'separator') items.push({ type: 'separator' })
+          items.push(item('Delete…', 'delete'))
+          Menu.buildFromTemplate(items).popup({
+            window: window!,
+            callback: () => resolve(selected),
+          })
+        })
+      })
       const updates = new Updates(
         autoUpdater,
         app.isPackaged &&

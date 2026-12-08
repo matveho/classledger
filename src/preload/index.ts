@@ -8,6 +8,11 @@ const api: LedgerApi = {
   updateStatus: () => ipcRenderer.invoke('ledger:updateStatus'),
   checkUpdate: () => ipcRenderer.invoke('ledger:checkUpdate'),
   installUpdate: () => ipcRenderer.invoke('ledger:installUpdate'),
+  contextMenu: (request) => ipcRenderer.invoke('ledger:contextMenu', request),
+  onPreviewContextMenu: (callback) => {
+    ipcRenderer.on('ledger:previewContextMenu', callback)
+    return () => ipcRenderer.removeListener('ledger:previewContextMenu', callback)
+  },
   onUpdate: (callback) => {
     const listener = (_event: unknown, status: Parameters<typeof callback>[0]) => callback(status)
     ipcRenderer.on('ledger:update', listener)

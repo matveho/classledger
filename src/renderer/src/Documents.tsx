@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Check, Copy, Download } from 'lucide-react'
 import {
   addDays,
@@ -17,7 +17,7 @@ import {
 } from '../../shared/model'
 import { documentHtml } from '../../shared/documents'
 import { reportFonts } from './reportFonts'
-import { Field, Footer, Modal, Select, Textarea, centsFrom, useUi } from './ui'
+import { Field, Footer, Modal, Select, Textarea, centsFrom, useUi, useRecordMenu } from './ui'
 
 export function GenerateDocument({
   kind,
@@ -224,6 +224,7 @@ export function GenerateDocument({
 }
 
 export function DocumentEditor({ id }: { id: string }) {
+  const recordMenu = useRecordMenu()
   const { state, busy, run, mutate, notice, close } = useUi(),
     saved = state.documents.find((d) => d.id === id)!
   const attachedInvoice = linkedInvoice(state, saved)
@@ -269,6 +270,17 @@ export function DocumentEditor({ id }: { id: string }) {
         notes: billing.notes,
       })
   const dirty = reportDirty || invoiceDirty
+  useEffect(
+    () =>
+      window.ledger.onPreviewContextMenu(() =>
+        recordMenu(
+          null,
+          { kind: 'document', id, editing: true, dirty },
+          { deleted: close, voided: close },
+        ),
+      ),
+    [recordMenu, id, dirty, close],
+  )
   let invoicePreview = billing
   if (billing && invoice) {
     try {
@@ -309,6 +321,13 @@ export function DocumentEditor({ id }: { id: string }) {
       }
       wide
       guard={dirty || !!amount || !!voidReason}
+      onContextMenu={(e) =>
+        recordMenu(
+          e,
+          { kind: 'document', id, editing: true, dirty },
+          { deleted: close, voided: close },
+        )
+      }
     >
       <div className="document-toolbar">
         <div className="document-status">

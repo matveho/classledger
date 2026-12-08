@@ -60,7 +60,7 @@ After every successful change, the app refreshes that day's automatic backup in 
 
 **Restore backup** first validates the selected file, asks before replacing the current records, and saves a `before-restore-...sqlite` safety copy in the data folder. If you chose the wrong backup, restore that safety copy. A corrupt or unsupported backup is rejected without replacing the current records.
 
-The app checks the public GitHub release feed at startup and every six hours. You can also choose **Check for updates** in Settings. **Update & restart** downloads the installer, verifies its checksum, creates a safety backup, installs silently, and reopens the app. Save or close any open editor first. A failed download does not close the app or install anything. Versions before 1.1.0 need one manual installer upgrade to gain this feature. Installation and uninstallation do not remove your data. Do not copy an open working database manually; use **Save backup** to create a consistent copy.
+The app checks the public GitHub release feed at startup and every six hours. You can also choose **Check for updates** in Settings. **Update & restart** downloads the installer, verifies its checksum, creates a safety backup, installs silently, and reopens the app. Save or close any open editor first. A failed download does not close the app or install anything. Versions before 1.1.1 need one manual installer upgrade to gain this feature. Installation and uninstallation do not remove your data. Do not copy an open working database manually; use **Save backup** to create a consistent copy.
 
 Archived students remain in reports, invoices, and historical lessons. Stop their active schedules before archiving them. Students with lesson history cannot be moved between families; create a new student record for a new billing relationship.
 
@@ -71,3 +71,5 @@ Use **Delete** beside a lesson, document, student, or weekly class. Families can
 Deleting a lesson preserves already-generated report and invoice copies. A deleted recurring occurrence will not be generated again. Deleting a weekly class removes its future scheduled sessions and stops recurrence; completed and past sessions remain independent lessons.
 
 Deleting a student removes their participation in lessons and schedules. Shared classes retain other students; empty classes are removed. Deleting a family also deletes its students and their lesson participation. Saved documents remain until you delete them separately. Deleting an invoice releases its lesson charges for billing again and removes it from any linked report PDF.
+
+Right-click any saved lesson, document, student, family, or weekly class for its actions. **Delete** is available even for voided documents and inside an editor. Documents also offer export, copied email, sent status, and report voiding. Text fields keep their usual editing commands.
