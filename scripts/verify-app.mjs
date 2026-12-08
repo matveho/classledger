@@ -28,7 +28,7 @@ try {
   let page = await app.firstWindow()
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('dialog', (d) => d.accept())
-  await expect(page.getByRole('heading', { name: 'ClassLedger', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Ready for class?', exact: true })).toBeVisible()
   await page.screenshot({ path: join(output, '01-empty.png') })
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByLabel('Your name / business name').fill('Alex Morgan')
@@ -63,6 +63,9 @@ try {
     .fill(
       'Built a population simulator in Python and explored how mutation and selection affect its behaviour.',
     )
+  await expect(page.getByLabel('Progress / independence')).toBeHidden()
+  await expect(page.getByLabel('Rate (CAD)', { exact: true })).toHaveCount(0)
+  await page.getByText('Jordan Rivera · Attendance & progress', { exact: true }).click()
   await page
     .getByLabel('Progress / independence')
     .fill(
@@ -159,7 +162,7 @@ try {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: path })
   }, backupPath)
   await page.getByRole('button', { name: 'Save backup', exact: true }).click()
-  await expect(page.getByRole('status')).toContainText('Backup saved')
+  await expect(page.locator('.success')).toContainText('Backup saved')
   await page.getByRole('button', { name: 'Close dialog' }).click()
   const before = await page.evaluate(() => window.ledger.state())
   await app.close()
@@ -167,7 +170,7 @@ try {
   page = await app.firstWindow()
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('dialog', (d) => d.accept())
-  await expect(page.getByRole('heading', { name: 'ClassLedger', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Ready for class, Alex?', exact: true })).toBeVisible()
   state = await page.evaluate(() => window.ledger.state())
   expect(state.documents).toEqual(before.documents)
   expect(state.lessons).toEqual(before.lessons)

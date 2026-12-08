@@ -24,7 +24,15 @@ export const familySchema = z.object({
   billing: z.enum(['monthly', 'per_lesson']),
   termsDays: z.number().int().min(0).max(365),
 })
-export const studentSchema = z.object({ id, familyId: id, name, archived: z.boolean() })
+export const studentSchema = z.object({
+  id,
+  familyId: id,
+  name,
+  archived: z.boolean(),
+  phone: short.default(''),
+  discord: short.default(''),
+  emails: z.array(z.email()).max(10).default([]),
+})
 export const participantSchema = z.object({
   studentId: id,
   attendance: z.enum(['present', 'absent', 'excused']),
@@ -70,6 +78,7 @@ export const settingsSchema = z.object({
   reportDay: z.number().int().min(1).max(28),
   notifications: z.boolean(),
   launchAtLogin: z.boolean(),
+  ccStudents: z.boolean().default(true),
   taxName: short,
   taxPercent: z.number().min(0).max(100),
 })
@@ -99,6 +108,7 @@ export const reportSchema = z.object({
   kind: z.literal('report'),
   studentId: id,
   studentName: name,
+  invoiceId: id.optional(),
   from: day,
   to: day,
   lessonIds: z.array(id),
@@ -130,6 +140,9 @@ export const stateSchema = z.object({
   students: z.array(studentSchema),
   series: z.array(seriesSchema),
   lessons: z.array(lessonSchema),
+  deletedLessons: z.array(z.object({ id, seriesId: z.string(), date: day })).default([]),
+  deletedStudentIds: z.array(id).default([]),
+  deletedFamilyIds: z.array(id).default([]),
   documents: z.array(documentSchema),
   snoozes: z.record(z.string(), z.string()),
   notified: z.record(z.string(), z.string()),
@@ -151,6 +164,10 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('series'), value: seriesSchema }),
   z.object({ type: z.literal('lesson'), value: lessonSchema }),
   z.object({ type: z.literal('deleteLesson'), id }),
+  z.object({ type: z.literal('deleteDocument'), id }),
+  z.object({ type: z.literal('deleteStudent'), id }),
+  z.object({ type: z.literal('deleteFamily'), id }),
+  z.object({ type: z.literal('deleteSeries'), id }),
   z.object({ type: z.literal('settings'), value: settingsSchema }),
   z.object({
     type: z.literal('report'),
@@ -177,8 +194,27 @@ export const commandSchema = z.discriminatedUnion('type', [
     dueDate: day,
   }),
   z.object({ type: z.literal('editInvoice'), id, creditCents: cents, notes: text, dueDate: day }),
+  z.object({
+    type: z.literal('reportInvoice'),
+    studentId: id,
+    from: day,
+    to: day,
+    message: text.default(''),
+    creditCents: cents,
+    notes: text,
+    dueDate: day,
+  }),
+  z.object({
+    type: z.literal('editReportInvoice'),
+    id,
+    message: text,
+    summary: text,
+    progress: text,
+    nextSteps: text,
+    invoice: z.object({ creditCents: cents, notes: text, dueDate: day }).optional(),
+  }),
   z.object({ type: z.literal('sent'), id, sent: z.boolean() }),
-  z.object({ type: z.literal('void'), id, reason: name }),
+  z.object({ type: z.literal('void'), id, reason: short.default('') }),
   z.object({
     type: z.literal('payment'),
     id,
@@ -189,7 +225,7 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('removePayment'), id, paymentId: id }),
   z.object({ type: z.literal('snooze'), key: id, until: z.iso.datetime() }),
 ])
-export type Command = z.infer<typeof commandSchema>
+export type Command = z.input<typeof commandSchema>
 export type Task = {
   key: string
   label: string
@@ -207,6 +243,20 @@ export type Info = {
   notificationsSupported: boolean
   notificationError: string
 }
+export type UpdateStatus = {
+  status:
+    | 'idle'
+    | 'checking'
+    | 'current'
+    | 'available'
+    | 'downloading'
+    | 'installing'
+    | 'error'
+    | 'disabled'
+  version: string
+  percent: number
+  error: string
+}
 export interface LedgerApi {
   state(): Promise<State>
   mutate(command: Command): Promise<State>
@@ -217,6 +267,10 @@ export interface LedgerApi {
   openDataFolder(): Promise<void>
   info(): Promise<Info>
   onChanged(callback: () => void): () => void
+  updateStatus(): Promise<UpdateStatus>
+  checkUpdate(): Promise<UpdateStatus>
+  installUpdate(): Promise<void>
+  onUpdate(callback: (status: UpdateStatus) => void): () => void
 }
 
 export function localDay(date = new Date()): string {
@@ -274,6 +328,7 @@ export function emptyState(): State {
       reportDay: 1,
       notifications: true,
       launchAtLogin: false,
+      ccStudents: true,
       taxName: 'Tax',
       taxPercent: 0,
     },
@@ -281,6 +336,9 @@ export function emptyState(): State {
     students: [],
     series: [],
     lessons: [],
+    deletedLessons: [],
+    deletedStudentIds: [],
+    deletedFamilyIds: [],
     documents: [],
     snoozes: {},
     notified: {},
@@ -319,6 +377,65 @@ export function invoiceItems(
         })),
     )
 }
+export function linkedInvoice(state: State, document: Document): Invoice | undefined {
+  return document.kind === 'report' && document.invoiceId
+    ? state.documents.find(
+        (d): d is Invoice => d.id === document.invoiceId && d.kind === 'invoice' && !d.voidedAt,
+      )
+    : undefined
+}
+
+export function reportInvoicePlan(state: State, studentId: string, from: string, to: string) {
+  const student = state.students.find((s) => s.id === studentId)
+  const familyId = student?.familyId || ''
+  const report = state.documents.find(
+    (d): d is Report =>
+      d.kind === 'report' &&
+      !d.voidedAt &&
+      d.studentId === studentId &&
+      d.from === from &&
+      d.to === to,
+  )
+  const items = invoiceItems(state, familyId, from, to)
+  const allItems = invoiceItems({ ...state, documents: [] }, familyId, from, to)
+  const pairs = new Set(allItems.map((i) => `${i.lessonId}:${i.studentId}`))
+  const invoice = state.documents.find(
+    (d): d is Invoice =>
+      d.kind === 'invoice' &&
+      !d.voidedAt &&
+      d.familyId === familyId &&
+      d.items.length === pairs.size &&
+      pairs.size > 0 &&
+      d.items.every((i) => pairs.has(`${i.lessonId}:${i.studentId}`)),
+  )
+  return {
+    report,
+    invoice,
+    items,
+    familyId,
+    splitInvoices: !invoice && items.length !== allItems.length,
+  }
+}
+
+export function studentCc(state: State, documents: Document[]): string[] {
+  if (!state.settings.ccStudents) return []
+  const ids = new Set(
+    documents.flatMap((d) =>
+      d.kind === 'report' ? [d.studentId] : d.items.map((i) => i.studentId),
+    ),
+  )
+  const seen = new Set(documents.map((d) => d.recipient.email.toLowerCase()))
+  return state.students
+    .filter((s) => ids.has(s.id))
+    .flatMap((s) => s.emails)
+    .filter((email) => {
+      const key = email.toLowerCase()
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+}
+
 export function pendingTasks(state: State, now = new Date()): Task[] {
   const today = localDay(now),
     tasks: Task[] = [],
@@ -404,12 +521,16 @@ export function pendingTasks(state: State, now = new Date()): Task[] {
     }
   }
   for (const d of state.documents.filter((d) => !d.voidedAt)) {
-    if (!d.sentAt)
+    const invoice = linkedInvoice(state, d)
+    const bundledInvoice =
+      d.kind === 'invoice' &&
+      state.documents.some((r) => r.kind === 'report' && !r.voidedAt && r.invoiceId === d.id)
+    if ((!d.sentAt || (invoice && !invoice.sentAt)) && !bundledInvoice)
       tasks.push({
         key: `send:${d.id}`,
         kind: 'send',
         targetId: d.id,
-        label: `Send ${d.kind === 'report' ? 'report' : 'invoice'}`,
+        label: `Send ${invoice ? 'report + invoice' : d.kind}`,
         detail: d.title,
       })
     if (d.kind === 'invoice' && d.dueDate < today && balance(d) > 0)

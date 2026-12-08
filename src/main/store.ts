@@ -12,6 +12,8 @@ import {
   invoiceItems,
   invoiceTotals,
   localDay,
+  linkedInvoice,
+  reportInvoicePlan,
   stateSchema,
   type Command,
   type Document,
@@ -37,7 +39,7 @@ export function validateState(state: State): void {
     assert(unique(list.map((x) => x.id)), 'Duplicate record identifiers.')
   const families = new Set(state.families.map((f) => f.id)),
     students = new Set(state.students.map((s) => s.id)),
-    lessons = new Set(state.lessons.map((l) => l.id))
+    lessons = new Set([...state.lessons, ...state.deletedLessons].map((l) => l.id))
   state.students.forEach((s) =>
     assert(families.has(s.familyId), 'Student family no longer exists.'),
   )
@@ -69,13 +71,37 @@ export function validateState(state: State): void {
   for (const d of state.documents) {
     if (d.kind === 'report') {
       assert(
-        students.has(d.studentId) && d.lessonIds.every((id) => lessons.has(id)),
+        (students.has(d.studentId) || state.deletedStudentIds.includes(d.studentId)) &&
+          d.lessonIds.every((id) => lessons.has(id)),
         'Report references missing lessons or students.',
       )
       assert(d.from <= d.to, 'Report end must follow its start.')
+      if (d.invoiceId) {
+        const invoice = state.documents.find((i) => i.id === d.invoiceId)
+        assert(
+          invoice?.kind === 'invoice' &&
+            (state.deletedStudentIds.includes(d.studentId) ||
+              invoice.familyId === state.students.find((s) => s.id === d.studentId)?.familyId),
+          'A combined report and invoice must belong to the same family.',
+        )
+      }
+      if (!d.voidedAt)
+        assert(
+          !state.documents.some(
+            (r) =>
+              r.id !== d.id &&
+              r.kind === 'report' &&
+              !r.voidedAt &&
+              r.studentId === d.studentId &&
+              r.from === d.from &&
+              r.to === d.to,
+          ),
+          'An active report already exists for this student and date range.',
+        )
     } else {
       assert(
-        families.has(d.familyId) && !numbers.has(d.number),
+        (families.has(d.familyId) || state.deletedFamilyIds.includes(d.familyId)) &&
+          !numbers.has(d.number),
         'Invalid invoice family or duplicate number.',
       )
       numbers.add(d.number)
@@ -87,7 +113,8 @@ export function validateState(state: State): void {
       assert(balance(d) >= 0 && unique(d.payments.map((p) => p.id)), 'Invalid invoice payments.')
       for (const item of d.items) {
         assert(
-          lessons.has(item.lessonId) && students.has(item.studentId),
+          lessons.has(item.lessonId) &&
+            (students.has(item.studentId) || state.deletedStudentIds.includes(item.studentId)),
           'Invoice references missing lessons or students.',
         )
         const key = `${item.lessonId}:${item.studentId}`
@@ -183,7 +210,9 @@ export class Store {
       const limit =
         series.endDate && series.endDate < addDays(today, 28) ? series.endDate : addDays(today, 28)
       const existing = new Set(
-        state.lessons.filter((l) => l.seriesId === series.id).map((l) => l.date),
+        [...state.lessons, ...state.deletedLessons]
+          .filter((l) => l.seriesId === series.id)
+          .map((l) => l.date),
       )
       for (let date = series.startDate; date <= limit; date = addDays(date, 1)) {
         if (new Date(date + 'T12:00:00').getDay() !== series.weekday || existing.has(date)) continue
@@ -210,12 +239,13 @@ export class Store {
     return this.generate(s) ? this.persist(s) : s
   }
   mutate(input: Command): State {
-    const c = commandSchema.parse(input),
-      state = this.get(),
-      now = new Date().toISOString()
+    return this.persist(this.apply(this.get(), commandSchema.parse(input)))
+  }
+  private apply(state: State, c: ReturnType<typeof commandSchema.parse>): State {
+    const now = new Date().toISOString()
     const doc = 'id' in c ? state.documents.find((d) => d.id === c.id) : undefined
     const usableDoc = (): Document => {
-      assert(doc && !doc.voidedAt, 'Document is missing or void.')
+      assert(doc && !doc.voidedAt, 'Document is missing, deleted, or void.')
       return doc
     }
     switch (c.type) {
@@ -309,20 +339,67 @@ export class Store {
       case 'deleteLesson': {
         const lesson = state.lessons.find((l) => l.id === c.id)
         assert(lesson, 'Lesson not found.')
-        assert(!lesson.seriesId, 'Cancel recurring lessons so they are not created again.')
-        assert(
-          !state.documents.some((d) =>
-            d.kind === 'report'
-              ? d.lessonIds.includes(c.id)
-              : d.items.some((i) => i.lessonId === c.id),
-          ),
-          'A document references this lesson. Keep the lesson for your records.',
-        )
-        assert(
-          !state.lessons.some((l) => l.makeupFor === c.id),
-          'A make-up lesson references this lesson.',
-        )
+        state.deletedLessons.push({ id: lesson.id, seriesId: lesson.seriesId, date: lesson.date })
         state.lessons = state.lessons.filter((l) => l.id !== c.id)
+        state.lessons.forEach((l) => {
+          if (l.makeupFor === c.id) l.makeupFor = ''
+        })
+        break
+      }
+      case 'deleteDocument': {
+        assert(doc, 'Document not found.')
+        state.documents = state.documents.filter((d) => d.id !== c.id)
+        for (const d of state.documents) {
+          if (d.kind === 'report' && d.invoiceId === c.id) {
+            delete d.invoiceId
+            d.exportedAt = ''
+          }
+        }
+        break
+      }
+      case 'deleteSeries': {
+        assert(
+          state.series.some((s) => s.id === c.id),
+          'Weekly class not found.',
+        )
+        for (const lesson of [...state.lessons].filter((l) => l.seriesId === c.id)) {
+          if (lesson.status === 'scheduled' && lesson.date >= localDay())
+            this.apply(state, { type: 'deleteLesson', id: lesson.id })
+          else lesson.seriesId = ''
+        }
+        state.series = state.series.filter((s) => s.id !== c.id)
+        break
+      }
+      case 'deleteStudent': {
+        assert(
+          state.students.some((s) => s.id === c.id),
+          'Student not found.',
+        )
+        for (const series of [...state.series].filter((s) => s.studentIds.includes(c.id))) {
+          if (series.studentIds.length === 1)
+            this.apply(state, { type: 'deleteSeries', id: series.id })
+          else series.studentIds = series.studentIds.filter((id) => id !== c.id)
+        }
+        for (const lesson of [...state.lessons].filter((l) =>
+          l.participants.some((p) => p.studentId === c.id),
+        )) {
+          if (lesson.participants.length === 1)
+            this.apply(state, { type: 'deleteLesson', id: lesson.id })
+          else lesson.participants = lesson.participants.filter((p) => p.studentId !== c.id)
+        }
+        state.students = state.students.filter((s) => s.id !== c.id)
+        state.deletedStudentIds.push(c.id)
+        break
+      }
+      case 'deleteFamily': {
+        assert(
+          state.families.some((f) => f.id === c.id),
+          'Family not found.',
+        )
+        for (const student of [...state.students].filter((s) => s.familyId === c.id))
+          this.apply(state, { type: 'deleteStudent', id: student.id })
+        state.families = state.families.filter((f) => f.id !== c.id)
+        state.deletedFamilyIds.push(c.id)
         break
       }
       case 'report': {
@@ -415,6 +492,59 @@ export class Store {
         })
         break
       }
+      case 'reportInvoice': {
+        const plan = reportInvoicePlan(state, c.studentId, c.from, c.to)
+        assert(
+          !plan.splitInvoices,
+          'This period is split across invoices. Choose an uninvoiced date range or open an existing invoice.',
+        )
+        if (!plan.report)
+          this.apply(state, {
+            type: 'report',
+            studentId: c.studentId,
+            from: c.from,
+            to: c.to,
+            message: c.message,
+          })
+        const report = plan.report || (state.documents.at(-1) as Report)
+        if (!plan.invoice)
+          this.apply(state, {
+            type: 'invoice',
+            familyId: plan.familyId,
+            from: c.from,
+            to: c.to,
+            creditCents: c.creditCents,
+            notes: c.notes,
+            dueDate: c.dueDate,
+          })
+        const invoice = plan.invoice || state.documents.at(-1)!
+        if (report.invoiceId !== invoice.id) {
+          report.invoiceId = invoice.id
+          report.exportedAt = ''
+          report.sentAt = ''
+        }
+        break
+      }
+      case 'editReportInvoice': {
+        const d = usableDoc()
+        assert(d.kind === 'report', 'Select a report.')
+        assert(!d.sentAt || (d.message === c.message && d.summary === c.summary && d.progress === c.progress && d.nextSteps === c.nextSteps), 'Only unsent reports can be edited.')
+        if (d.kind === 'report' && !d.sentAt)
+          this.apply(state, {
+            type: 'editReport',
+            id: c.id,
+            message: c.message,
+            summary: c.summary,
+            progress: c.progress,
+            nextSteps: c.nextSteps,
+          })
+        if (c.invoice) {
+          const invoice = linkedInvoice(state, d)
+          assert(invoice, 'The linked invoice is no longer available.')
+          this.apply(state, { type: 'editInvoice', id: invoice.id, ...c.invoice })
+        }
+        break
+      }
       case 'invoice': {
         assert(c.from <= c.to, 'End date must follow start date.')
         assert(
@@ -471,6 +601,8 @@ export class Store {
       case 'sent': {
         const d = usableDoc()
         d.sentAt = c.sent ? now : ''
+        const invoice = linkedInvoice(state, d)
+        if (invoice) invoice.sentAt = d.sentAt
         break
       }
       case 'void': {
@@ -480,7 +612,8 @@ export class Store {
           'Remove recorded payments before voiding an invoice.',
         )
         d.voidedAt = now
-        d.voidReason = c.reason
+        assert(d.kind === 'report' || c.reason.trim(), 'Enter a reason for voiding this invoice.')
+        d.voidReason = d.kind === 'report' ? '' : c.reason
         break
       }
       case 'payment': {
@@ -510,13 +643,20 @@ export class Store {
         delete state.notified[c.key]
         break
     }
-    return this.persist(state)
+    if (doc?.kind === 'invoice' && ['editInvoice', 'payment', 'removePayment', 'void'].includes(c.type)) {
+      doc.exportedAt = ''
+      for (const report of state.documents)
+        if (report.kind === 'report' && report.invoiceId === doc.id) report.exportedAt = ''
+    }
+    return state
   }
   exported(id: string) {
     const s = this.get(),
       d = s.documents.find((d) => d.id === id)
     assert(d && !d.voidedAt, 'Document not found.')
     d.exportedAt = new Date().toISOString()
+    const invoice = linkedInvoice(s, d)
+    if (invoice) invoice.exportedAt = d.exportedAt
     this.persist(s)
   }
   notified(keys: string[], date: string) {

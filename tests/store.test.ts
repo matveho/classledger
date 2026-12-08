@@ -11,6 +11,11 @@ import {
   localDay,
   pendingTasks,
   previousMonth,
+  linkedInvoice,
+  reportInvoicePlan,
+  studentCc,
+  stateSchema,
+  invoiceItems,
   type Invoice,
   type Lesson,
   type Report,
@@ -427,4 +432,215 @@ test('monthly summaries do not repeat identical observations', (t) => {
     .documents.at(-1) as Report
   assert.equal(report.progress.split('Explained selection independently.').length - 1, 1)
   assert.equal(report.lessonIds.length, 2)
+})
+
+test('permanently deletes lessons while preserving issued document snapshots', (t) => {
+  const { store } = fixture(t)
+  store.mutate({ type: 'lesson', value: lesson() })
+  const d = invoice(store)
+  const state = store.mutate({ type: 'deleteLesson', id: 'lesson' })
+  assert.equal(state.lessons.length, 0)
+  assert.deepEqual(state.documents[0], d)
+  assert.deepEqual(state.deletedLessons, [{ id: 'lesson', seriesId: '', date: '2026-11-06' }])
+  assert.equal(
+    pendingTasks(state).filter((t) => t.kind === 'lesson' || t.kind === 'report').length,
+    0,
+  )
+  store.mutate({ type: 'payment', id: d.id, amountCents: 100, date: localDay(), note: '' })
+  assert.equal(store.get().documents.length, 1)
+  store.mutate({ type: 'deleteDocument', id: d.id })
+  assert.equal(store.get().documents.length, 0)
+  assert.equal(store.get().nextInvoice, 2)
+})
+
+test('deleted recurring lessons stay deleted and weekly classes can be removed', (t) => {
+  const { store } = fixture(t)
+  const today = localDay()
+  store.mutate({
+    type: 'series',
+    value: {
+      id: 'weekly',
+      title: 'Programming',
+      weekday: new Date(today + 'T12:00:00').getDay(),
+      time: '16:00',
+      duration: 60,
+      startDate: today,
+      endDate: '',
+      studentIds: ['student'],
+      active: true,
+    },
+  })
+  const original = store.get().lessons
+  store.mutate({ type: 'deleteLesson', id: original[0].id })
+  assert.equal(store.materialize().lessons.length, original.length - 1)
+  const completed = store.get().lessons[0]
+  store.mutate({ type: 'lesson', value: { ...completed, status: 'completed' } })
+  store.mutate({ type: 'deleteSeries', id: 'weekly' })
+  const state = store.materialize()
+  assert.equal(state.series.length, 0)
+  assert.deepEqual(
+    state.lessons.map((l) => [l.id, l.seriesId]),
+    [[completed.id, '']],
+  )
+})
+
+test('voids reports without a reason and permanently deletes void documents', (t) => {
+  const { store } = fixture(t)
+  store.mutate({ type: 'lesson', value: lesson() })
+  const report = store.mutate({
+    type: 'report',
+    studentId: 'student',
+    from: '2026-11-01',
+    to: '2026-11-30',
+  }).documents[0]
+  const state = store.mutate({ type: 'void', id: report.id })
+  assert.ok(state.documents[0].voidedAt)
+  assert.equal(state.documents[0].voidReason, '')
+  store.mutate({ type: 'deleteDocument', id: report.id })
+  assert.equal(store.get().documents.length, 0)
+  const bill = invoice(store)
+  assert.throws(() => store.mutate({ type: 'void', id: bill.id }), /reason/)
+  store.mutate({ type: 'void', id: bill.id, reason: 'Replacement' })
+  store.mutate({ type: 'deleteDocument', id: bill.id })
+  assert.equal(store.get().documents.length, 0)
+  assert.equal(invoiceItems(store.get(), 'family', '2026-11-01', '2026-11-30').length, 1)
+})
+
+const bundle = {
+  type: 'reportInvoice' as const,
+  studentId: 'student',
+  from: '2026-11-01',
+  to: '2026-11-30',
+  dueDate: '2026-12-15',
+  message: 'Hello Sam, here is our monthly update.',
+  creditCents: 750,
+  notes: 'November classes',
+}
+
+test('creates report and invoice atomically, reuses them, and exports one printable document', (t) => {
+  const { store } = fixture(t)
+  store.mutate({ type: 'lesson', value: lesson() })
+  assert.throws(() => store.mutate({ ...bundle, creditCents: 99999 }), /Credit/)
+  assert.equal(store.get().documents.length, 0)
+  assert.equal(store.get().nextInvoice, 1)
+  const state = store.mutate(bundle)
+  const report = state.documents.find((d): d is Report => d.kind === 'report')!
+  const bill = linkedInvoice(state, report)!
+  assert.equal(bill.totalCents, 6300)
+  assert.equal(store.mutate(bundle).documents.length, 2)
+  assert.equal(store.get().nextInvoice, 2)
+  const html = documentHtml(report, '', bill)
+  assert.ok(html.indexOf('PROGRAMMING REPORT') < html.indexOf('INVOICE CL-0001'))
+  assert.match(html, /break-before:page/)
+  assert.ok(html.includes(bundle.message))
+  assert.ok(!html.includes('SECRET'))
+  assert.match(emailText(report, [], bill), /attached in one PDF/)
+  assert.equal(pendingTasks(state).filter((t) => t.kind === 'send').length, 1)
+  store.exported(report.id)
+  assert.ok(store.get().documents.every((d) => d.exportedAt))
+  store.mutate({ type: 'sent', id: report.id, sent: true })
+  assert.ok(store.get().documents.every((d) => d.sentAt))
+  store.mutate({ type: 'deleteDocument', id: bill.id })
+  assert.equal((store.get().documents[0] as Report).invoiceId, undefined)
+})
+
+test('reuses existing reports and invoices without changing their text or charges', (t) => {
+  const { store } = fixture(t)
+  store.mutate({ type: 'lesson', value: lesson() })
+  const original = store.mutate({
+    type: 'report',
+    studentId: 'student',
+    from: bundle.from,
+    to: bundle.to,
+    message: 'Already reviewed',
+  }).documents[0] as Report
+  const bill = invoice(store, 500)
+  const state = store.mutate(bundle)
+  const report = state.documents.find((d) => d.id === original.id) as Report
+  assert.equal(report.message, 'Already reviewed')
+  assert.equal(linkedInvoice(state, report)?.creditCents, 500)
+  assert.equal(report.invoiceId, bill.id)
+  assert.equal(state.documents.length, 2)
+})
+
+test('does not bundle an incomplete set of existing invoices', (t) => {
+  const { store } = fixture(t)
+  store.mutate({ type: 'lesson', value: lesson() })
+  invoice(store)
+  store.mutate({ type: 'lesson', value: lesson('second', '2026-11-13') })
+  assert.equal(
+    reportInvoicePlan(store.get(), 'student', bundle.from, bundle.to).splitInvoices,
+    true,
+  )
+  assert.throws(() => store.mutate(bundle), /split across invoices/)
+  assert.equal(store.get().documents.length, 1)
+})
+
+test('student contacts migrate safely and CC respects current preferences and family boundaries', (t) => {
+  const { store } = fixture(t)
+  assert.equal(store.get().settings.ccStudents, true)
+  assert.deepEqual(store.get().students[0].emails, [])
+  store.mutate({
+    type: 'student',
+    value: {
+      ...store.get().students[0],
+      phone: '555-0100',
+      discord: 'jordan',
+      emails: ['jordan@example.com', 'JORDAN@example.com', 'sam@example.com'],
+    },
+  })
+  store.mutate({
+    type: 'student',
+    value: {
+      id: 'other',
+      familyId: 'family',
+      name: 'Other Student',
+      archived: false,
+      emails: ['other@example.com'],
+    },
+  })
+  store.mutate({ type: 'lesson', value: lesson() })
+  const state = store.mutate(bundle),
+    report = state.documents[0] as Report,
+    bill = linkedInvoice(state, report)!
+  assert.deepEqual(studentCc(state, [report, bill]), ['jordan@example.com'])
+  assert.match(emailText(report, studentCc(state, [report, bill]), bill), /Cc: jordan@example.com/)
+  store.mutate({ type: 'settings', value: { ...state.settings, ccStudents: false } })
+  assert.deepEqual(studentCc(store.get(), [report, bill]), [])
+  assert.doesNotMatch(emailText(report), /Cc:/)
+  const old = JSON.parse(JSON.stringify(state))
+  delete old.settings.ccStudents
+  delete old.students[0].emails
+  delete old.students[0].phone
+  delete old.students[0].discord
+  delete old.deletedLessons
+  assert.equal(stateSchema.parse(old).settings.ccStudents, true)
+  assert.throws(() =>
+    store.mutate({ type: 'student', value: { ...state.students[0], emails: ['not an email'] } }),
+  )
+})
+
+test('deletes students and families without breaking shared lessons or saved documents', (t) => {
+  const { store } = fixture(t)
+  store.mutate({
+    type: 'student',
+    value: { id: 'second', familyId: 'family', name: 'Second Student', archived: false },
+  })
+  const shared = lesson()
+  shared.participants.push({ ...shared.participants[0], studentId: 'second' })
+  store.mutate({ type: 'lesson', value: shared })
+  store.mutate(bundle)
+  store.mutate({ type: 'deleteStudent', id: 'student' })
+  assert.deepEqual(
+    store.get().lessons[0].participants.map((p) => p.studentId),
+    ['second'],
+  )
+  assert.equal(store.get().documents.length, 2)
+  const state = store.mutate({ type: 'deleteFamily', id: 'family' })
+  assert.equal(state.students.length, 0)
+  assert.equal(state.lessons.length, 0)
+  assert.equal(state.families.length, 0)
+  assert.equal(state.documents.length, 2)
+  state.documents.forEach((d) => store.mutate({ type: 'deleteDocument', id: d.id }))
+  assert.equal(store.get().documents.length, 0)
 })

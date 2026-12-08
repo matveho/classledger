@@ -283,11 +283,44 @@ summary {
   gap: 12px;
   width: 100%;
   border: 0;
-  border-bottom: 1px solid #ddd;
   padding: 13px 0;
   background: #fff;
   text-align: left;
   white-space: normal;
+}
+.record-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid #ddd;
+}
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 28px;
+  border-bottom: 1px solid #aaa;
+  font-size: 14px;
+}
+.update-control {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+}
+.record-row > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.delete-record {
+  flex: 0 0 auto;
+  font-size: 12px;
+}
+.documents-panel .panel-head {
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .lesson-row:hover,
 .document-row:hover {
@@ -340,6 +373,7 @@ summary {
 }
 .document-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 7px;
   padding: 0;
 }
@@ -478,7 +512,7 @@ textarea {
   padding-top: 18px;
   margin-top: 22px;
 }
-.participant h3 {
+.participant > summary {
   margin-bottom: 15px;
 }
 .form-footer {

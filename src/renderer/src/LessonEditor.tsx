@@ -8,7 +8,7 @@ import {
   type Participant,
   type Series,
 } from '../../shared/model'
-import { Check, Field, Footer, Modal, Select, Textarea, centsFrom, uid, useUi } from './ui'
+import { Check, Field, Footer, Modal, Select, Textarea, uid, useUi } from './ui'
 
 export function LessonEditor({ initial }: { initial?: Lesson }) {
   const { state, run, mutate, close, busy } = useUi()
@@ -89,6 +89,16 @@ export function LessonEditor({ initial }: { initial?: Lesson }) {
               disabled={locked}
               onChange={(e) => set('date', e.target.value)}
             />
+            <Select
+              label="Status"
+              value={lesson.status}
+              disabled={locked}
+              onChange={(v) => set('status', v as Lesson['status'])}
+            >
+              <option value="completed">Completed</option>
+              <option value="scheduled">Scheduled</option>
+              <option value="cancelled">Cancelled</option>
+            </Select>
             <Field
               label="Time"
               type="time"
@@ -106,16 +116,6 @@ export function LessonEditor({ initial }: { initial?: Lesson }) {
               disabled={locked}
               onChange={(e) => set('duration', Number(e.target.value))}
             />
-            <Select
-              label="Status"
-              value={lesson.status}
-              disabled={locked}
-              onChange={(v) => set('status', v as Lesson['status'])}
-            >
-              <option value="completed">Completed</option>
-              <option value="scheduled">Scheduled</option>
-              <option value="cancelled">Cancelled</option>
-            </Select>
           </div>
           <fieldset className="student-picker">
             <legend>Students</legend>
@@ -181,9 +181,11 @@ export function LessonEditor({ initial }: { initial?: Lesson }) {
             />
           </details>
           {lesson.participants.map((p) => (
-            <section className="participant" key={p.studentId}>
-              <h3>{state.students.find((s) => s.id === p.studentId)?.name}</h3>
-              <div className="form-grid four">
+            <details className="participant" key={p.studentId}>
+              <summary>
+                {state.students.find((s) => s.id === p.studentId)?.name} · Attendance & progress
+              </summary>
+              <div className="form-grid">
                 <Select
                   label="Attendance"
                   value={p.attendance}
@@ -197,25 +199,6 @@ export function LessonEditor({ initial }: { initial?: Lesson }) {
                   <option value="present">Present</option>
                   <option value="absent">Absent</option>
                   <option value="excused">Excused</option>
-                </Select>
-                <Field
-                  label={`Rate (${state.settings.currency})`}
-                  type="number"
-                  min="0"
-                  max="1000000"
-                  step="0.01"
-                  disabled={locked}
-                  value={p.rateCents / 100}
-                  onChange={(e) => update(p.studentId, { rateCents: centsFrom(e.target.value) })}
-                />
-                <Select
-                  label="Rate basis"
-                  value={p.rateType}
-                  disabled={locked}
-                  onChange={(v) => update(p.studentId, { rateType: v as Participant['rateType'] })}
-                >
-                  <option value="hour">Per hour</option>
-                  <option value="lesson">Per lesson</option>
                 </Select>
                 <Check
                   label="Billable"
@@ -250,17 +233,17 @@ export function LessonEditor({ initial }: { initial?: Lesson }) {
                   onChange={(v) => update(p.studentId, { privateNotes: v })}
                 />
               </details>
-            </section>
+            </details>
           ))}
         </div>
         <Footer label="Save lesson">
-          {initial && !initial.seriesId ? (
+          {initial ? (
             <button
               type="button"
               className="danger text-button"
-              disabled={locked || busy}
+              disabled={busy}
               onClick={() => {
-                if (window.confirm('Delete this lesson?'))
+                if (window.confirm('Are you sure you want to delete this lesson?'))
                   run(async () => {
                     await mutate({ type: 'deleteLesson', id: lesson.id })
                     close()
@@ -277,7 +260,7 @@ export function LessonEditor({ initial }: { initial?: Lesson }) {
 }
 
 export function ScheduleEditor() {
-  const { state, run, mutate } = useUi(),
+  const { state, run, mutate, busy } = useUi(),
     [value, setValue] = useState<Series | null>(null)
   const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
   const set = <K extends keyof Series>(key: K, v: Series[K]) =>
@@ -308,24 +291,39 @@ export function ScheduleEditor() {
             </div>
             {state.series.length ? (
               state.series.map((s) => (
-                <button
-                  className="list-row"
-                  key={s.id}
-                  onClick={() => setValue(structuredClone(s))}
-                >
-                  <div>
-                    <strong>{s.title}</strong>
-                    <span>
-                      {days[s.weekday]} · {s.time} · {s.duration} min
-                    </span>
-                    <span>
-                      {s.studentIds
-                        .map((id) => state.students.find((s) => s.id === id)?.name)
-                        .join(', ')}
-                    </span>
-                  </div>
-                  <span className="tag">{s.active ? 'Active' : 'Stopped'}</span>
-                </button>
+                <div className="record-row" key={s.id}>
+                  <button className="list-row" onClick={() => setValue(structuredClone(s))}>
+                    <div>
+                      <strong>{s.title}</strong>
+                      <span>
+                        {days[s.weekday]} · {s.time} · {s.duration} min
+                      </span>
+                      <span>
+                        {s.studentIds
+                          .map((id) => state.students.find((s) => s.id === id)?.name)
+                          .join(', ')}
+                      </span>
+                    </div>
+                    <span className="tag">{s.active ? 'Active' : 'Stopped'}</span>
+                  </button>
+                  <button
+                    className="text-button"
+                    disabled={busy}
+                    aria-label={`Delete weekly class: ${s.title}`}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          'Are you sure you want to delete this weekly class and its future scheduled lessons?',
+                        )
+                      )
+                        run(async () => {
+                          await mutate({ type: 'deleteSeries', id: s.id })
+                        })
+                    }}
+                  >
+                    Delete
+                  </button>
+                </div>
               ))
             ) : (
               <p className="empty">Add a recurring class to have lessons appear automatically.</p>

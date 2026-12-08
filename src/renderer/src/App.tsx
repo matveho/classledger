@@ -17,6 +17,7 @@ import {
   money,
   monthRange,
   pendingTasks,
+  linkedInvoice,
   type Command,
   type Lesson,
   type State,
@@ -27,14 +28,23 @@ import People from './People'
 import { LessonEditor, ScheduleEditor } from './LessonEditor'
 import { DocumentEditor, GenerateDocument } from './Documents'
 import Settings from './Settings'
+import { useUpdates } from './Updates'
 
 type View =
   | { kind: 'people' | 'schedule' | 'settings' }
   | { kind: 'lesson'; initial?: Lesson }
   | { kind: 'document'; id: string }
-  | { kind: 'generate'; type: 'report' | 'invoice'; targetId?: string; from?: string; to?: string }
+  | {
+      kind: 'generate'
+      type: 'report' | 'invoice' | 'reportInvoice'
+      targetId?: string
+      from?: string
+      to?: string
+    }
 
 export default function App() {
+  const update = useUpdates()
+  const updating = update.status === 'downloading' || update.status === 'installing'
   const [state, setState] = useState<State | null>(null),
     [view, setView] = useState<View | null>(null),
     [error, setError] = useState(''),
@@ -51,6 +61,10 @@ export default function App() {
       .then(setState)
       .catch((e) => setError(String(e.message)))
   }, [])
+  useEffect(() => {
+    if (state && studentFilter && !state.students.some((s) => s.id === studentFilter))
+      setStudentFilter('')
+  }, [state, studentFilter])
   useEffect(() => {
     refresh()
     const off = window.ledger.onChanged(refresh)
@@ -142,9 +156,48 @@ export default function App() {
   }
   return (
     <UiContext value={{ state, busy, error, message, run, mutate, close, notice: setMessage }}>
-      <main className="workspace">
+      {['available', 'downloading', 'installing', 'error'].includes(update.status) ? (
+        <div className="update-banner" role="status">
+          <span>
+            {update.status === 'downloading'
+              ? `Downloading update · ${update.percent}%`
+              : update.status === 'installing'
+                ? 'Restarting ClassLedger…'
+                : update.status === 'error'
+                  ? update.error
+                  : `ClassLedger ${update.version} is available`}
+          </span>
+          {update.status === 'available' ? (
+            <button
+              disabled={busy || !!view}
+              onClick={() => {
+                void window.ledger.installUpdate()
+              }}
+            >
+              Update & restart
+            </button>
+          ) : null}
+          {update.status === 'error' ? (
+            <button
+              disabled={busy}
+              onClick={() => {
+                void window.ledger.checkUpdate()
+              }}
+            >
+              Try again
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      <main className="workspace" inert={updating}>
         <header className="app-header">
-          <h1>ClassLedger</h1>
+          <h1>
+            Ready for class
+            {state.settings.teacherName.trim()
+              ? `, ${state.settings.teacherName.trim().split(/\s+/)[0]}`
+              : ''}
+            ?
+          </h1>
           <div className="toolbar">
             <button onClick={() => open({ kind: 'people' })}>
               <Users size={17} /> Students
@@ -317,38 +370,52 @@ export default function App() {
             ) : (
               <div className="lesson-list">
                 {lessons.map((l) => (
-                  <button
-                    className={`lesson-row ${l.status === 'cancelled' ? 'cancelled' : ''}`}
-                    key={l.id}
-                    onClick={() => open({ kind: 'lesson', initial: l })}
-                  >
-                    <div className="lesson-date">
-                      <strong>{new Date(l.date + 'T12:00:00').getDate()}</strong>
-                      <span>
-                        {new Date(l.date + 'T12:00:00').toLocaleDateString('en-CA', {
-                          weekday: 'short',
-                        })}
-                      </span>
-                    </div>
-                    <div className="lesson-info">
-                      <strong>{l.topic || 'Programming lesson'}</strong>
-                      <span>
-                        {l.participants
-                          .map((p) => state.students.find((s) => s.id === p.studentId)?.name)
-                          .join(', ')}
-                      </span>
-                      <span>
-                        {l.time} · {l.duration} min{l.makeupFor ? ' · Make-up' : ''}
-                      </span>
-                    </div>
-                    <span className={`tag ${l.status === 'completed' ? 'good' : ''}`}>
-                      {l.status === 'completed'
-                        ? 'Completed'
-                        : l.status === 'cancelled'
-                          ? 'Cancelled'
-                          : 'Scheduled'}
-                    </span>
-                  </button>
+                  <div className="record-row" key={l.id}>
+                    <button
+                      className={`lesson-row ${l.status === 'cancelled' ? 'cancelled' : ''}`}
+                      onClick={() => open({ kind: 'lesson', initial: l })}
+                    >
+                      <div className="lesson-date">
+                        <strong>{new Date(l.date + 'T12:00:00').getDate()}</strong>
+                        <span>
+                          {new Date(l.date + 'T12:00:00').toLocaleDateString('en-CA', {
+                            weekday: 'short',
+                          })}
+                        </span>
+                      </div>
+                      <div className="lesson-info">
+                        <strong>{l.topic || 'Programming lesson'}</strong>
+                        <span>
+                          {l.participants
+                            .map((p) => state.students.find((s) => s.id === p.studentId)?.name)
+                            .join(', ')}
+                        </span>
+                        <span>
+                          {l.time} · {l.duration} min{l.makeupFor ? ' · Make-up' : ''}
+                        </span>
+                        <span className={`tag ${l.status === 'completed' ? 'good' : ''}`}>
+                          {l.status === 'completed'
+                            ? 'Completed'
+                            : l.status === 'cancelled'
+                              ? 'Cancelled'
+                              : 'Scheduled'}
+                        </span>
+                      </div>
+                    </button>
+                    <button
+                      className="text-button delete-record"
+                      aria-label={`Delete lesson: ${l.topic || 'Programming lesson'}`}
+                      disabled={busy}
+                      onClick={() => {
+                        if (window.confirm('Are you sure you want to delete this lesson?'))
+                          run(async () => {
+                            await mutate({ type: 'deleteLesson', id: l.id })
+                          })
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </div>
                 ))}
               </div>
             )}
@@ -357,6 +424,18 @@ export default function App() {
             <div className="panel-head">
               <h2>Documents</h2>
               <div className="document-actions">
+                <button
+                  disabled={!state.students.length}
+                  onClick={() =>
+                    open({
+                      kind: 'generate',
+                      type: 'reportInvoice',
+                      targetId: studentFilter || undefined,
+                    })
+                  }
+                >
+                  Report + invoice
+                </button>
                 <button
                   disabled={!state.students.length}
                   onClick={() =>
@@ -376,32 +455,50 @@ export default function App() {
             {documents.length ? (
               <div className="document-list">
                 {documents.map((d) => (
-                  <button
-                    className="document-row"
-                    key={d.id}
-                    onClick={() => open({ kind: 'document', id: d.id })}
-                  >
-                    <div>
-                      <strong>{d.kind === 'report' ? d.studentName : d.number}</strong>
-                      <span>
-                        {d.kind === 'report'
-                          ? `${formatDate(d.from)} – ${formatDate(d.to)}`
-                          : d.recipient.family}
+                  <div className="record-row" key={d.id}>
+                    <button
+                      className="document-row"
+                      onClick={() => open({ kind: 'document', id: d.id })}
+                    >
+                      <div>
+                        <strong>
+                          {d.kind === 'report'
+                            ? `${d.studentName}${linkedInvoice(state, d) ? ' · Report + invoice' : ''}`
+                            : d.number}
+                        </strong>
+                        <span>
+                          {d.kind === 'report'
+                            ? `${formatDate(d.from)} – ${formatDate(d.to)}`
+                            : d.recipient.family}
+                        </span>
+                        {d.kind === 'invoice' ? (
+                          <span>{money(balance(d), d.issuer.currency)} outstanding</span>
+                        ) : null}
+                      </div>
+                      <span className={`tag ${d.sentAt ? 'good' : ''}`}>
+                        {d.voidedAt
+                          ? 'Void'
+                          : d.kind === 'invoice' && balance(d) === 0
+                            ? 'Paid'
+                            : d.sentAt
+                              ? 'Sent'
+                              : 'Not sent'}
                       </span>
-                      {d.kind === 'invoice' ? (
-                        <span>{money(balance(d), d.issuer.currency)} outstanding</span>
-                      ) : null}
-                    </div>
-                    <span className={`tag ${d.sentAt ? 'good' : ''}`}>
-                      {d.voidedAt
-                        ? 'Void'
-                        : d.kind === 'invoice' && balance(d) === 0
-                          ? 'Paid'
-                          : d.sentAt
-                            ? 'Sent'
-                            : 'Not sent'}
-                    </span>
-                  </button>
+                    </button>
+                    <button
+                      className="text-button delete-record"
+                      aria-label={`Delete ${d.kind}: ${d.title}`}
+                      disabled={busy}
+                      onClick={() => {
+                        if (window.confirm(`Are you sure you want to delete this ${d.kind}?`))
+                          run(async () => {
+                            await mutate({ type: 'deleteDocument', id: d.id })
+                          })
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </div>
                 ))}
               </div>
             ) : (
@@ -436,7 +533,7 @@ export default function App() {
           to={view.to}
           onCreated={(id) => open({ kind: 'document', id })}
         />
-      ) : view?.kind === 'document' ? (
+      ) : view?.kind === 'document' && state.documents.some((d) => d.id === view.id) ? (
         <DocumentEditor key={view.id} id={view.id} />
       ) : null}
     </UiContext>

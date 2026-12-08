@@ -9,6 +9,8 @@ import {
   localDay,
   money,
   previousMonth,
+  reportInvoicePlan,
+  linkedInvoice,
   type Document,
   type Invoice,
   type Report,
@@ -24,25 +26,29 @@ export function GenerateDocument({
   to: initialTo,
   onCreated,
 }: {
-  kind: 'report' | 'invoice'
+  kind: 'report' | 'invoice' | 'reportInvoice'
   targetId?: string
   from?: string
   to?: string
   onCreated: (id: string) => void
 }) {
-  const { state, run, mutate } = useUi(),
-    [id, setId] = useState(
-      targetId || (kind === 'report' ? state.students[0]?.id : state.families[0]?.id) || '',
-    )
+  const { state, run, mutate } = useUi()
+  const hasReport = kind !== 'invoice',
+    hasInvoice = kind !== 'report'
+  const [id, setId] = useState(
+    targetId || (hasReport ? state.students[0]?.id : state.families[0]?.id) || '',
+  )
   const [from, setFrom] = useState(initialFrom || previousMonth()[0]),
     [to, setTo] = useState(initialTo || previousMonth()[1]),
     [message, setMessage] = useState(''),
     [notes, setNotes] = useState(''),
     [credit, setCredit] = useState(0)
+  const familyId = hasReport ? state.students.find((s) => s.id === id)?.familyId || '' : id
   const [due, setDue] = useState(
-    addDays(localDay(), state.families.find((f) => f.id === id)?.termsDays ?? 14),
+    addDays(localDay(), state.families.find((f) => f.id === familyId)?.termsDays ?? 14),
   )
-  const items = kind === 'invoice' ? invoiceItems(state, id, from, to) : []
+  const plan = kind === 'reportInvoice' ? reportInvoicePlan(state, id, from, to) : null
+  const items = plan?.invoice?.items || (hasInvoice ? invoiceItems(state, familyId, from, to) : [])
   const subtotal = items.reduce((n, i) => n + i.amountCents, 0)
   const lessons = state.lessons.filter(
     (l) =>
@@ -52,7 +58,15 @@ export function GenerateDocument({
       l.participants.some((p) => p.studentId === id && p.attendance === 'present'),
   )
   return (
-    <Modal title={kind === 'report' ? 'Create parent report' : 'Create invoice'}>
+    <Modal
+      title={
+        kind === 'reportInvoice'
+          ? 'Create report + invoice'
+          : hasReport
+            ? 'Create parent report'
+            : 'Create invoice'
+      }
+    >
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -60,31 +74,48 @@ export function GenerateDocument({
             const next = await mutate(
               kind === 'report'
                 ? { type: 'report', studentId: id, from, to, message }
-                : {
-                    type: 'invoice',
-                    familyId: id,
-                    from,
-                    to,
-                    creditCents: credit,
-                    notes,
-                    dueDate: due,
-                  },
+                : kind === 'reportInvoice'
+                  ? {
+                      type: 'reportInvoice',
+                      studentId: id,
+                      from,
+                      to,
+                      message,
+                      creditCents: credit,
+                      notes,
+                      dueDate: due,
+                    }
+                  : {
+                      type: 'invoice',
+                      familyId,
+                      from,
+                      to,
+                      creditCents: credit,
+                      notes,
+                      dueDate: due,
+                    },
             )
-            onCreated(next.documents.at(-1)!.id)
+            onCreated(
+              kind === 'reportInvoice'
+                ? reportInvoicePlan(next, id, from, to).report!.id
+                : next.documents.at(-1)!.id,
+            )
           })
         }}
       >
         <div className="modal-body">
           <Select
-            label={kind === 'report' ? 'Student' : 'Family'}
+            label={hasReport ? 'Student' : 'Family'}
             value={id}
             onChange={(v) => {
               setId(v)
-              if (kind === 'invoice')
-                setDue(addDays(localDay(), state.families.find((f) => f.id === v)?.termsDays ?? 14))
+              const family = hasReport ? state.students.find((s) => s.id === v)?.familyId : v
+              setDue(
+                addDays(localDay(), state.families.find((f) => f.id === family)?.termsDays ?? 14),
+              )
             }}
           >
-            {(kind === 'report' ? state.students : state.families).map((s) => (
+            {(hasReport ? state.students : state.families).map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
@@ -102,77 +133,89 @@ export function GenerateDocument({
               label="Through"
               type="date"
               required
-              value={to}
               min={from}
+              value={to}
               onChange={(e) => setTo(e.target.value)}
             />
           </div>
-          {kind === 'report' ? (
+          {hasReport ? (
             <>
               <p className="hint">
-                {lessons.length} attended {lessons.length === 1 ? 'lesson' : 'lessons'} in this
-                period. Monthly reporting is the default; choose any range for a shorter report.
+                {lessons.length} attended {lessons.length === 1 ? 'lesson' : 'lessons'}
               </p>
-              <Textarea
-                label="Personal message to parents (optional)"
-                rows={6}
-                value={message}
-                onChange={setMessage}
-              />
-              <p className="hint">
-                Your message appears before the lesson summary. You can edit the entire report in
-                the preview.
-              </p>
+              {plan?.report ? (
+                <p className="hint">Using the saved report for this period.</p>
+              ) : (
+                <Textarea
+                  label="Personal message to parents (optional)"
+                  rows={5}
+                  value={message}
+                  onChange={setMessage}
+                />
+              )}
             </>
-          ) : (
+          ) : null}
+          {hasInvoice ? (
             <>
-              <div className="charge-preview">
-                {items.map((i) => (
-                  <div key={`${i.lessonId}:${i.studentId}`}>
-                    <span>{i.description}</span>
-                    <strong>{money(i.amountCents, state.settings.currency)}</strong>
+              {kind === 'reportInvoice' ? (
+                <h3>Invoice · {state.families.find((f) => f.id === familyId)?.name}</h3>
+              ) : null}
+              {plan?.invoice ? (
+                <p className="hint">
+                  Using {plan.invoice.number} ·{' '}
+                  {money(plan.invoice.totalCents, plan.invoice.issuer.currency)}
+                </p>
+              ) : (
+                <>
+                  <div className="charge-preview">
+                    {items.map((i) => (
+                      <div key={`${i.lessonId}:${i.studentId}`}>
+                        <span>{i.description}</span>
+                        <strong>{money(i.amountCents, state.settings.currency)}</strong>
+                      </div>
+                    ))}
+                    {!items.length ? <p>No uninvoiced lessons in this period.</p> : null}
                   </div>
-                ))}
-                {!items.length ? <p>No uninvoiced lessons in this period.</p> : null}
-              </div>
-              <div className="form-grid">
-                <Field
-                  label={`Credit (${state.settings.currency})`}
-                  type="number"
-                  min="0"
-                  max={subtotal / 100}
-                  step="0.01"
-                  value={credit / 100}
-                  onChange={(e) => setCredit(centsFrom(e.target.value))}
-                />
-                <Field
-                  label="Due date"
-                  type="date"
-                  required
-                  value={due}
-                  onChange={(e) => setDue(e.target.value)}
-                />
-              </div>
-              <Textarea label="Invoice note (optional)" value={notes} onChange={setNotes} />
-              <div className="invoice-total">
-                <span>
-                  Total
-                  {state.settings.taxPercent
-                    ? ` including ${state.settings.taxPercent}% ${state.settings.taxName}`
-                    : ''}
-                </span>
-                <strong>
-                  {money(
-                    Math.max(0, subtotal - credit) +
-                      Math.round(
-                        (Math.max(0, subtotal - credit) * state.settings.taxPercent) / 100,
-                      ),
-                    state.settings.currency,
-                  )}
-                </strong>
-              </div>
+                  <div className="form-grid">
+                    <Field
+                      label={`Credit (${state.settings.currency})`}
+                      type="number"
+                      min="0"
+                      max={subtotal / 100}
+                      step="0.01"
+                      value={credit / 100}
+                      onChange={(e) => setCredit(centsFrom(e.target.value))}
+                    />
+                    <Field
+                      label="Due date"
+                      type="date"
+                      required
+                      value={due}
+                      onChange={(e) => setDue(e.target.value)}
+                    />
+                  </div>
+                  <Textarea label="Invoice note (optional)" value={notes} onChange={setNotes} />
+                  <div className="invoice-total">
+                    <span>
+                      Total
+                      {state.settings.taxPercent
+                        ? ` including ${state.settings.taxPercent}% ${state.settings.taxName}`
+                        : ''}
+                    </span>
+                    <strong>
+                      {money(
+                        Math.max(0, subtotal - credit) +
+                          Math.round(
+                            (Math.max(0, subtotal - credit) * state.settings.taxPercent) / 100,
+                          ),
+                        state.settings.currency,
+                      )}
+                    </strong>
+                  </div>
+                </>
+              )}
             </>
-          )}
+          ) : null}
         </div>
         <Footer label="Create & preview" />
       </form>
@@ -183,6 +226,8 @@ export function GenerateDocument({
 export function DocumentEditor({ id }: { id: string }) {
   const { state, busy, run, mutate, notice, close } = useUi(),
     saved = state.documents.find((d) => d.id === id)!
+  const attachedInvoice = linkedInvoice(state, saved)
+  const billing = saved.kind === 'invoice' ? saved : attachedInvoice
   const [report, setReport] = useState(() =>
     saved.kind === 'report'
       ? {
@@ -194,8 +239,8 @@ export function DocumentEditor({ id }: { id: string }) {
       : null,
   )
   const [invoice, setInvoice] = useState(() =>
-    saved.kind === 'invoice'
-      ? { creditCents: saved.creditCents, dueDate: saved.dueDate, notes: saved.notes }
+    billing
+      ? { creditCents: billing.creditCents, dueDate: billing.dueDate, notes: billing.notes }
       : null,
   )
   const [amount, setAmount] = useState(''),
@@ -204,53 +249,71 @@ export function DocumentEditor({ id }: { id: string }) {
     [voidReason, setVoidReason] = useState('')
   const editable =
     !saved.sentAt && !saved.voidedAt && (saved.kind === 'report' || !saved.payments.length)
-  const dirty =
-    saved.kind === 'report'
-      ? JSON.stringify(report) !==
-        JSON.stringify({
-          message: saved.message,
-          summary: saved.summary,
-          progress: saved.progress,
-          nextSteps: saved.nextSteps,
-        })
-      : JSON.stringify(invoice) !==
-        JSON.stringify({
-          creditCents: saved.creditCents,
-          dueDate: saved.dueDate,
-          notes: saved.notes,
-        })
-  let preview: Document = { ...saved }
-  if (saved.kind === 'report' && report) preview = { ...saved, ...report }
-  if (saved.kind === 'invoice' && invoice) {
+  const invoiceEditable =
+    !!billing && !billing.sentAt && !billing.voidedAt && !billing.payments.length
+  const reportDirty =
+    saved.kind === 'report' &&
+    JSON.stringify(report) !==
+      JSON.stringify({
+        message: saved.message,
+        summary: saved.summary,
+        progress: saved.progress,
+        nextSteps: saved.nextSteps,
+      })
+  const invoiceDirty =
+    !!billing &&
+    JSON.stringify(invoice) !==
+      JSON.stringify({
+        creditCents: billing.creditCents,
+        dueDate: billing.dueDate,
+        notes: billing.notes,
+      })
+  const dirty = reportDirty || invoiceDirty
+  let invoicePreview = billing
+  if (billing && invoice) {
     try {
-      preview = {
-        ...saved,
+      invoicePreview = {
+        ...billing,
         ...invoice,
-        ...invoiceTotals(saved.items, invoice.creditCents, saved.issuer.taxPercent),
+        ...invoiceTotals(billing.items, invoice.creditCents, billing.issuer.taxPercent),
       }
     } catch {
-      preview = saved
+      invoicePreview = billing
     }
   }
+  const preview: Document =
+    saved.kind === 'report' && report ? { ...saved, ...report } : invoicePreview || saved
+  const sent = !!saved.sentAt && (!attachedInvoice || !!attachedInvoice.sentAt)
   const save = () =>
     run(async () => {
       await mutate(
         saved.kind === 'report'
-          ? { type: 'editReport', id, ...report! }
+          ? attachedInvoice
+            ? {
+                type: 'editReportInvoice',
+                id,
+                ...report!,
+                ...(invoiceDirty ? { invoice: invoice! } : {}),
+              }
+            : { type: 'editReport', id, ...report! }
           : { type: 'editInvoice', id, ...invoice! },
       )
       notice('Changes saved.')
     })
   return (
     <Modal
-      title={saved.kind === 'report' ? `${saved.studentName} · Parent report` : saved.number}
+      title={
+        saved.kind === 'report'
+          ? `${saved.studentName} · ${attachedInvoice ? 'Report + invoice' : 'Parent report'}`
+          : saved.number
+      }
       wide
       guard={dirty || !!amount || !!voidReason}
     >
       <div className="document-toolbar">
         <div className="document-status">
-          <span className={`tag ${saved.sentAt ? 'good' : ''}`}>
-            {saved.voidedAt ? 'Void' : saved.sentAt ? 'Sent' : 'Not sent'}
+          <span className={`tag ${sent ? 'good' : ''}`}>
+            {saved.voidedAt ? 'Void' : sent ? 'Sent' : 'Not sent'}
           </span>
           {saved.exportedAt ? (
             <span className="muted">
@@ -283,18 +346,18 @@ export function DocumentEditor({ id }: { id: string }) {
               <Copy size={16} /> Copy email
             </button>
             <button
-              className={!saved.sentAt ? 'primary' : ''}
+              className={!sent ? 'primary' : ''}
               disabled={busy || dirty}
               onClick={() => {
-                if (saved.sentAt && !window.confirm('Clear the recorded sent date?')) return
+                if (sent && !window.confirm('Clear the recorded sent date?')) return
                 run(async () => {
-                  await mutate({ type: 'sent', id, sent: !saved.sentAt })
-                  notice(saved.sentAt ? 'Sent status cleared.' : 'Marked as sent.')
+                  await mutate({ type: 'sent', id, sent: !sent })
+                  notice(sent ? 'Sent status cleared.' : 'Marked as sent.')
                 })
               }}
             >
               <Check size={16} />
-              {saved.sentAt ? 'Undo sent' : 'Mark sent'}
+              {sent ? 'Undo sent' : 'Mark sent'}
             </button>
           </div>
         ) : null}
@@ -302,7 +365,9 @@ export function DocumentEditor({ id }: { id: string }) {
       {dirty ? (
         <p className="callout">Save your edits before exporting or marking this document sent.</p>
       ) : null}
-      {saved.voidedAt ? <p className="callout">Voided: {saved.voidReason}</p> : null}
+      {saved.voidedAt ? (
+        <p className="callout">Voided{saved.voidReason ? `: ${saved.voidReason}` : ''}</p>
+      ) : null}
       <div className="document-layout">
         <div className="document-fields">
           {saved.kind === 'report' && report ? (
@@ -338,55 +403,52 @@ export function DocumentEditor({ id }: { id: string }) {
                 value={report.nextSteps}
                 onChange={(v) => setReport({ ...report, nextSteps: v })}
               />
-              <p className="hint">
-                This report is a saved copy. Later changes to lesson notes do not change it. Private
-                notes are never included.
-              </p>
             </>
           ) : null}
-          {saved.kind === 'invoice' && invoice ? (
+          {billing && invoice ? (
             <>
+              {attachedInvoice ? <h3>Invoice {billing.number}</h3> : null}
               <div className="invoice-total">
                 <span>Outstanding</span>
-                <strong>{money(balance(saved), saved.issuer.currency)}</strong>
+                <strong>{money(balance(billing), billing.issuer.currency)}</strong>
               </div>
               <Field
                 label="Due date"
                 type="date"
                 value={invoice.dueDate}
-                disabled={!editable}
+                disabled={!invoiceEditable}
                 onChange={(e) => setInvoice({ ...invoice, dueDate: e.target.value })}
               />
               <Field
-                label={`Credit (${saved.issuer.currency})`}
+                label={`Credit (${billing.issuer.currency})`}
                 type="number"
                 min="0"
-                max={saved.items.reduce((n, i) => n + i.amountCents, 0) / 100}
+                max={billing.items.reduce((n, i) => n + i.amountCents, 0) / 100}
                 step="0.01"
                 value={invoice.creditCents / 100}
-                disabled={!editable}
+                disabled={!invoiceEditable}
                 onChange={(e) => setInvoice({ ...invoice, creditCents: centsFrom(e.target.value) })}
               />
               <Textarea
                 label="Invoice note"
-                disabled={!editable}
+                disabled={!invoiceEditable}
                 value={invoice.notes}
                 onChange={(v) => setInvoice({ ...invoice, notes: v })}
               />
             </>
           ) : null}
-          {editable ? (
+          {editable || invoiceEditable ? (
             <button className="primary full" disabled={busy || !dirty} onClick={save}>
               Save changes
             </button>
           ) : null}
-          {saved.kind === 'invoice' && !saved.voidedAt ? (
+          {billing && !billing.voidedAt ? (
             <section className="payment-section">
               <h3>Payments</h3>
-              {saved.payments.map((p) => (
+              {billing.payments.map((p) => (
                 <div className="payment-row" key={p.id}>
                   <div>
-                    <strong>{money(p.amountCents, saved.issuer.currency)}</strong>
+                    <strong>{money(p.amountCents, billing.issuer.currency)}</strong>
                     <span>
                       {formatDate(p.date)}
                       {p.note ? ` · ${p.note}` : ''}
@@ -398,7 +460,7 @@ export function DocumentEditor({ id }: { id: string }) {
                     onClick={() => {
                       if (window.confirm('Remove this recorded payment?'))
                         run(async () => {
-                          await mutate({ type: 'removePayment', id, paymentId: p.id })
+                          await mutate({ type: 'removePayment', id: billing.id, paymentId: p.id })
                         })
                     }}
                   >
@@ -406,14 +468,14 @@ export function DocumentEditor({ id }: { id: string }) {
                   </button>
                 </div>
               ))}
-              {balance(saved) > 0 ? (
+              {balance(billing) > 0 ? (
                 <form
                   onSubmit={(e) => {
                     e.preventDefault()
                     run(async () => {
                       await mutate({
                         type: 'payment',
-                        id,
+                        id: billing.id,
                         amountCents: centsFrom(amount),
                         date: paymentDate,
                         note: paymentNote,
@@ -426,10 +488,10 @@ export function DocumentEditor({ id }: { id: string }) {
                 >
                   <div className="form-grid">
                     <Field
-                      label={`Amount (${saved.issuer.currency})`}
+                      label={`Amount (${billing.issuer.currency})`}
                       type="number"
                       min="0.01"
-                      max={balance(saved) / 100}
+                      max={balance(billing) / 100}
                       step="0.01"
                       value={amount}
                       required
@@ -457,13 +519,23 @@ export function DocumentEditor({ id }: { id: string }) {
               )}
             </section>
           ) : null}
-          {!saved.voidedAt ? (
+          {!saved.voidedAt && saved.kind === 'report' ? (
+            <button
+              className="text-button danger"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  await mutate({ type: 'void', id })
+                  close()
+                })
+              }
+            >
+              Void report
+            </button>
+          ) : null}
+          {!saved.voidedAt && saved.kind === 'invoice' ? (
             <details className="details-field">
               <summary>Void this {saved.kind}</summary>
-              <p className="hint">
-                Keeps the document in your history. Voiding an invoice makes its lessons available
-                to invoice again.
-              </p>
               <Field
                 label="Reason"
                 value={voidReason}
@@ -491,12 +563,29 @@ export function DocumentEditor({ id }: { id: string }) {
               ) : null}
             </details>
           ) : null}
+          <button
+            className="text-button danger"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm(`Are you sure you want to delete this ${saved.kind}?`))
+                run(async () => {
+                  await mutate({ type: 'deleteDocument', id })
+                  close()
+                })
+            }}
+          >
+            Delete {saved.kind}
+          </button>
         </div>
         <div className="document-preview">
           <iframe
-            title={`${saved.kind === 'report' ? 'Parent report' : 'Invoice'} preview`}
+            title={`${attachedInvoice ? 'Report + invoice' : saved.kind === 'report' ? 'Parent report' : 'Invoice'} preview`}
             sandbox=""
-            srcDoc={documentHtml(preview, reportFonts)}
+            srcDoc={documentHtml(
+              preview,
+              reportFonts,
+              attachedInvoice ? invoicePreview : undefined,
+            )}
           />
         </div>
       </div>

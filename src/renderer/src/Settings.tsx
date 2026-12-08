@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Info } from '../../shared/model'
 import { Check, Field, Footer, Modal, Select, Textarea, useUi } from './ui'
+import { UpdateControl } from './Updates'
 
 export default function Settings() {
   const { state, run, mutate, close, notice, busy } = useUi(),
@@ -91,6 +92,11 @@ export default function Settings() {
             credits.
           </p>
           <Check
+            label="CC students on emails"
+            checked={value.ccStudents}
+            onChange={(v) => setValue({ ...value, ccStudents: v })}
+          />
+          <Check
             label="Desktop reminders"
             checked={value.notifications}
             onChange={(v) => setValue({ ...value, notifications: v })}
@@ -166,6 +172,7 @@ export default function Settings() {
               </button>
             </div>
             <p className="hint">{info ? `ClassLedger ${info.version} · ${info.dataDir}` : ''}</p>
+            <UpdateControl />
           </section>
         </div>
         <Footer label="Save settings" />

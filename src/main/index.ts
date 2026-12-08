@@ -16,8 +16,10 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { Store } from './store'
 import { documentHtml, emailText } from '../shared/documents'
 import { fontFaces } from '../shared/fonts'
-import { localDay, pendingTasks } from '../shared/model'
+import { localDay, pendingTasks, linkedInvoice, studentCc } from '../shared/model'
 import { ZodError } from 'zod'
+import { autoUpdater } from 'electron-updater'
+import { Updates } from './updates'
 
 app.setName('ClassLedger')
 app.setAppUserModelId('com.classledger.desktop')
@@ -31,6 +33,7 @@ let window: BrowserWindow | null = null,
   store: Store,
   quitting = false
 let timer: ReturnType<typeof setInterval> | undefined
+let updateTimer: ReturnType<typeof setInterval> | undefined
 let notificationPending = false
 let notificationError = ''
 const resources = () => join(app.getAppPath(), 'resources')
@@ -166,6 +169,24 @@ else {
           }
         })
       handle('state', () => store.materialize())
+      const updates = new Updates(
+        autoUpdater,
+        app.isPackaged &&
+          (!process.env.CLASSLEDGER_DATA_DIR || process.env.CLASSLEDGER_ENABLE_UPDATES === '1'),
+        (status) => window?.webContents.send('ledger:update', status),
+        () => {
+          store.backup(
+            join(app.getPath('userData'), 'backups', `before-update-${Date.now()}.sqlite`),
+          )
+          quitting = true
+        },
+        () => {
+          quitting = false
+        },
+      )
+      handle('updateStatus', () => updates.state)
+      handle('checkUpdate', () => updates.check())
+      handle('installUpdate', () => updates.install())
       handle('mutate', (command) => {
         const s = store.mutate(command)
         if (command.type === 'settings') applyLoginPreference()
@@ -185,18 +206,22 @@ else {
         if (error) throw new Error(error)
       })
       handle('copyEmail', (id) => {
-        const d = store.get().documents.find((d) => d.id === id && !d.voidedAt)
+        const state = store.get()
+        const d = state.documents.find((d) => d.id === id && !d.voidedAt)
         if (!d) throw new Error('Document not found.')
-        clipboard.writeText(emailText(d))
+        const invoice = linkedInvoice(state, d)
+        clipboard.writeText(emailText(d, studentCc(state, invoice ? [d, invoice] : [d]), invoice))
       })
       handle('exportPdf', async (id) => {
-        const d = store.get().documents.find((d) => d.id === id && !d.voidedAt)
+        const state = store.get()
+        const d = state.documents.find((d) => d.id === id && !d.voidedAt)
         if (!d) throw new Error('Document not found.')
+        const invoice = linkedInvoice(state, d)
         const filename =
-          (d.kind === 'invoice' ? d.number : `${d.studentName}-report-${d.from}-${d.to}`).replace(
-            /[<>:"/\\|?*\x00-\x1f]/g,
-            '-',
-          ) + '.pdf'
+          (d.kind === 'invoice'
+            ? d.number
+            : `${d.studentName}-report${invoice ? '-and-invoice' : ''}-${d.from}-${d.to}`
+          ).replace(/[<>:"/\\|?*\x00-\x1f]/g, '-') + '.pdf'
         const result = await dialog.showSaveDialog(window!, {
           title: 'Export PDF',
           defaultPath: join(app.getPath('documents'), filename),
@@ -209,7 +234,8 @@ else {
         })
         try {
           await printWindow.loadURL(
-            'data:text/html;charset=utf-8,' + encodeURIComponent(documentHtml(d, reportFonts())),
+            'data:text/html;charset=utf-8,' +
+              encodeURIComponent(documentHtml(d, reportFonts(), invoice)),
           )
           await printWindow.webContents.executeJavaScript('document.fonts.ready.then(() => true)')
           const pdf = await printWindow.webContents.printToPDF({
@@ -286,6 +312,15 @@ else {
       timer = setInterval(remind, 60_000)
       powerMonitor.on('resume', remind)
       setTimeout(remind, 2500)
+      setTimeout(() => {
+        void updates.check()
+      }, 10_000)
+      updateTimer = setInterval(
+        () => {
+          void updates.check()
+        },
+        6 * 60 * 60 * 1000,
+      )
     })
     .catch((e) => {
       dialog.showErrorBox('ClassLedger could not start', String(e))
@@ -298,6 +333,7 @@ else {
   app.on('before-quit', () => {
     quitting = true
     if (timer) clearInterval(timer)
+    if (updateTimer) clearInterval(updateTimer)
   })
   app.on('will-quit', () => {
     tray?.destroy()

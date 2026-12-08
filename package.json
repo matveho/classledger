@@ -1,6 +1,6 @@
 {
   "name": "classledger",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Lessons, monthly parent reports, and invoices for independent tutors.",
   "private": true,
   "main": "out/main/index.js",
@@ -16,6 +16,7 @@
     "dist": "npm run build && electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "lucide-react": "^0.577.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -63,7 +64,15 @@
       "deleteAppDataOnUninstall": false,
       "createDesktopShortcut": true,
       "shortcutName": "ClassLedger"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "matveho",
+        "repo": "classledger",
+        "releaseType": "release"
+      }
+    ]
   },
   "overrides": {
     "tar": "8.1.5"

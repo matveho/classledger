@@ -4,9 +4,10 @@ import { type Family, type Student } from '../../shared/model'
 import { Check, Field, Footer, Modal, Select, centsFrom, uid, useUi } from './ui'
 
 export default function People() {
-  const { state, run, mutate } = useUi()
+  const { state, run, mutate, busy } = useUi()
   const [family, setFamily] = useState<Family | null>(null),
-    [student, setStudent] = useState<Student | null>(null)
+    [student, setStudent] = useState<Student | null>(null),
+    [emails, setEmails] = useState('')
   const newFamily = () => {
     setStudent(null)
     setFamily({
@@ -57,16 +58,50 @@ export default function People() {
                           {s.name}
                           {s.archived ? <span className="tag">Archived</span> : null}
                         </span>
-                        <button className="text-button" onClick={() => setStudent({ ...s })}>
-                          Edit
-                        </button>
+                        <div className="toolbar">
+                          <button
+                            className="text-button"
+                            onClick={() => {
+                              setStudent({ ...s })
+                              setEmails(s.emails.join(', '))
+                            }}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            className="text-button"
+                            disabled={busy}
+                            aria-label={`Delete student: ${s.name}`}
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `Are you sure you want to delete ${s.name} and their lesson history? Saved documents will remain.`,
+                                )
+                              )
+                                run(async () => {
+                                  await mutate({ type: 'deleteStudent', id: s.id })
+                                })
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </div>
                       </div>
                     ))}
                   <button
                     className="text-button"
-                    onClick={() =>
-                      setStudent({ id: uid(), familyId: f.id, name: '', archived: false })
-                    }
+                    onClick={() => {
+                      setStudent({
+                        id: uid(),
+                        familyId: f.id,
+                        name: '',
+                        archived: false,
+                        phone: '',
+                        discord: '',
+                        emails: [],
+                      })
+                      setEmails('')
+                    }}
                   >
                     <Plus size={15} /> Add student
                   </button>
@@ -149,6 +184,26 @@ export default function People() {
               Rate changes apply to newly added lessons. Existing lessons keep their recorded rates.
             </p>
             <Footer label="Save family">
+              {state.families.some((f) => f.id === family.id) ? (
+                <button
+                  type="button"
+                  className="danger text-button"
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `Are you sure you want to delete ${family.name}, its students, and their lesson history? Saved documents will remain.`,
+                      )
+                    )
+                      run(async () => {
+                        await mutate({ type: 'deleteFamily', id: family.id })
+                        setFamily(null)
+                      })
+                  }}
+                >
+                  Delete family
+                </button>
+              ) : null}
               <button type="button" onClick={() => setFamily(null)}>
                 Back
               </button>
@@ -160,7 +215,20 @@ export default function People() {
             onSubmit={(e) => {
               e.preventDefault()
               run(async () => {
-                await mutate({ type: 'student', value: student })
+                await mutate({
+                  type: 'student',
+                  value: {
+                    ...student,
+                    emails: [
+                      ...new Set(
+                        emails
+                          .split(/[,;\n]/)
+                          .map((v) => v.trim())
+                          .filter(Boolean),
+                      ),
+                    ],
+                  },
+                })
                 setStudent(null)
               })
             }}
@@ -182,6 +250,26 @@ export default function People() {
                 </option>
               ))}
             </Select>
+            <div className="form-grid">
+              <Field
+                label="Phone number"
+                type="tel"
+                value={student.phone}
+                onChange={(e) => setStudent({ ...student, phone: e.target.value })}
+              />
+              <Field
+                label="Discord handle"
+                value={student.discord}
+                onChange={(e) => setStudent({ ...student, discord: e.target.value })}
+              />
+            </div>
+            <Field
+              label="Student emails (comma-separated)"
+              type="email"
+              multiple
+              value={emails}
+              onChange={(e) => setEmails(e.target.value)}
+            />
             <Check
               label="Archive student (keep their history)"
               checked={student.archived}

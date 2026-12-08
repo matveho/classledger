@@ -5,6 +5,14 @@ const api: LedgerApi = {
   state: () => ipcRenderer.invoke('ledger:state'),
   mutate: (command) => ipcRenderer.invoke('ledger:mutate', command),
   info: () => ipcRenderer.invoke('ledger:info'),
+  updateStatus: () => ipcRenderer.invoke('ledger:updateStatus'),
+  checkUpdate: () => ipcRenderer.invoke('ledger:checkUpdate'),
+  installUpdate: () => ipcRenderer.invoke('ledger:installUpdate'),
+  onUpdate: (callback) => {
+    const listener = (_event: unknown, status: Parameters<typeof callback>[0]) => callback(status)
+    ipcRenderer.on('ledger:update', listener)
+    return () => ipcRenderer.removeListener('ledger:update', listener)
+  },
   exportPdf: (id) => ipcRenderer.invoke('ledger:exportPdf', id),
   copyEmail: (id) => ipcRenderer.invoke('ledger:copyEmail', id),
   backup: () => ipcRenderer.invoke('ledger:backup'),
