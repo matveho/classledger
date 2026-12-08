@@ -23,3 +23,11 @@ The ignored `verification/` folder contains the screenshots, PDFs, test results,
 The public GitHub Releases feed is bundled in `app-update.yml`. Stable version tags run the Windows release workflow. Production dependencies have no reported audit vulnerabilities. The build toolchain retains 11 moderate advisories in transitive glob/minimatch packages; these are not shipped as application dependencies.
 
 The installer remains unsigned, so Windows may show an unknown-publisher warning on first installation. Email and payments remain manual. Desktop reminders depend on Windows settings and a running app.
+
+## Published and installed verification
+
+The Windows release workflow completed successfully for tag `v1.1.1` at commit `6af8966`. The public release contains the installer, blockmap, `latest.yml`, and checksums. The released installer has SHA-256 `fb27a3b5ac7c17f52429604948ffd3185d3b3ececf3d9643ef38f23dd9b29cf0`.
+
+A staged updater-enabled test build marked `1.0.9` fetched the public GitHub feed, offered `1.1.1`, downloaded and verified the released installer, created its SQLite safety backup, installed silently, and relaunched with `--updated`. The test profile matched the pre-install backup exactly. The controller's close-event wait timed out after the install had completed; completion was independently verified from the installed package version, replacement process, installer checksum, and database comparison.
+
+The released installed executable passed `scripts/verify-feedback.mjs`, including context-menu actions. Evidence is in `verification/installed-1.1.1/result.json` and `verification/live-update/result.json`. The original user profile was then opened in installed 1.1.1 and compared against its pre-upgrade backup; existing records and preferences were preserved. The app was left open on its main screen.
