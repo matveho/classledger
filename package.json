@@ -22,6 +22,9 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "@fontsource/ibm-plex-serif": "^5.3.1",
     "@playwright/test": "^1.65.2",
     "@types/node": "^24.10.0",
     "@types/react": "^19.2.0",
@@ -37,11 +40,22 @@
   "build": {
     "appId": "com.classledger.desktop",
     "productName": "ClassLedger",
-    "directories": { "output": "release", "buildResources": "resources" },
-    "files": ["out/**/*", "resources/**/*", "package.json"],
+    "directories": {
+      "output": "release",
+      "buildResources": "resources"
+    },
+    "files": [
+      "out/**/*",
+      "resources/**/*",
+      "package.json"
+    ],
     "asar": true,
     "npmRebuild": false,
-    "win": { "target": "nsis", "icon": "resources/icon.ico", "artifactName": "ClassLedger-Setup-${version}.${ext}" },
+    "win": {
+      "target": "nsis",
+      "icon": "resources/icon.ico",
+      "artifactName": "ClassLedger-Setup-${version}.${ext}"
+    },
     "nsis": {
       "oneClick": false,
       "perMachine": false,

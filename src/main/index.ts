@@ -1,0 +1,93 @@
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, shell, Tray } from 'electron'
+import { join, resolve } from 'node:path'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { Store } from './store'
+import { documentHtml, emailText } from '../shared/documents'
+import { fontFaces } from '../shared/fonts'
+import { localDay, pendingTasks } from '../shared/model'
+
+app.setName('ClassLedger')
+app.setAppUserModelId('com.classledger.desktop')
+if (process.env.CLASSLEDGER_DATA_DIR) { const dir=resolve(process.env.CLASSLEDGER_DATA_DIR); mkdirSync(dir,{recursive:true}); app.setPath('userData',dir) }
+let window: BrowserWindow | null=null, tray: Tray | null=null, store: Store, quitting=false
+let timer: ReturnType<typeof setInterval> | undefined
+const resources=()=>join(app.getAppPath(),'resources')
+const reportFonts=()=>fontFaces(...(['sans-regular','sans-semibold','serif-regular','mono-regular'].map(name=>'data:font/woff2;base64,'+readFileSync(join(resources(),'fonts',name+'.woff2')).toString('base64')) as [string,string,string,string]))
+const show=()=>{ if(window){window.show();if(window.isMinimized())window.restore();window.focus()} }
+const changed=()=>window?.webContents.send('ledger:changed')
+function applyLoginPreference() {
+  if(app.isPackaged && process.platform==='win32') app.setLoginItemSettings({openAtLogin:store.get().settings.launchAtLogin,path:process.execPath,args:['--hidden']})
+}
+function remind() {
+  try {
+    const state=store.materialize(), today=localDay(), tasks=pendingTasks(state)
+    changed()
+    if(!state.settings.notifications || !Notification.isSupported()) return
+    const due=tasks.filter(t=>state.notified[t.key]!==today)
+    if(!due.length)return
+    const notification=new Notification({title:'ClassLedger',body:due.length===1?`${due[0].label}: ${due[0].detail}`:`${due.length} items need your attention. Open ClassLedger to review them.`,icon:join(resources(),'icon.png')})
+    notification.on('click',show)
+    notification.show()
+    store.notified(due.map(t=>t.key),today)
+  } catch(e) { console.error('Reminder check failed:',e) }
+}
+if(!app.requestSingleInstanceLock()) app.quit()
+else {
+  app.on('second-instance',show)
+  app.whenReady().then(async()=>{
+    try { store=new Store(app.getPath('userData')) }
+    catch(e) { dialog.showErrorBox('ClassLedger could not open your data',`${e instanceof Error?e.message:String(e)}\n\nYour data has not been reset. Your database and backups are in:\n${app.getPath('userData')}`); app.quit(); return }
+    Menu.setApplicationMenu(null)
+    window=new BrowserWindow({width:1280,height:880,minWidth:920,minHeight:650,title:'ClassLedger',backgroundColor:'#f6f7f5',icon:join(resources(),'icon.png'),show:false,webPreferences:{preload:join(__dirname,'../preload/index.js'),contextIsolation:true,nodeIntegration:false,sandbox:true}})
+    window.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+    window.webContents.on('will-navigate',e=>e.preventDefault())
+    window.on('close',e=>{if(!quitting && store.get().settings.notifications && tray){e.preventDefault();window?.hide()}})
+    window.on('closed',()=>{window=null})
+    const handle=(name:string,fn:(...args:any[])=>any)=>ipcMain.handle(`ledger:${name}`,async(event,...args)=>{
+      if(event.sender.id!==window?.webContents.id || event.senderFrame!==window.webContents.mainFrame) throw new Error('Untrusted request.')
+      try { return await fn(...args) } catch(e) { throw new Error(e instanceof Error?e.message:'The action could not be completed.') }
+    })
+    handle('state',()=>store.materialize())
+    handle('mutate',(command)=>{const s=store.mutate(command);if(command.type==='settings')applyLoginPreference();changed();return s})
+    handle('info',()=>({version:app.getVersion(),dataDir:app.getPath('userData'),lastBackup:store.lastBackup,backupError:store.backupError,notificationsSupported:Notification.isSupported()}))
+    handle('openDataFolder',async()=>{const error=await shell.openPath(app.getPath('userData'));if(error)throw new Error(error)})
+    handle('copyEmail',(id)=>{const d=store.get().documents.find(d=>d.id===id&&!d.voidedAt);if(!d)throw new Error('Document not found.');clipboard.writeText(emailText(d))})
+    handle('exportPdf',async(id)=>{
+      const d=store.get().documents.find(d=>d.id===id&&!d.voidedAt);if(!d)throw new Error('Document not found.')
+      const filename=(d.kind==='invoice'?d.number:`${d.studentName}-report-${d.from}-${d.to}`).replace(/[<>:"/\\|?*\x00-\x1f]/g,'-')+'.pdf'
+      const result=await dialog.showSaveDialog(window!,{title:'Export PDF',defaultPath:join(app.getPath('documents'),filename),filters:[{name:'PDF',extensions:['pdf']}]})
+      if(result.canceled || !result.filePath)return null
+      const printWindow=new BrowserWindow({show:false,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,javascript:false}})
+      try {
+        await printWindow.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(documentHtml(d,reportFonts())))
+        await printWindow.webContents.executeJavaScript('document.fonts.ready.then(() => true)')
+        const pdf=await printWindow.webContents.printToPDF({printBackground:true,preferCSSPageSize:true,displayHeaderFooter:true,headerTemplate:'<span></span>',footerTemplate:'<div style="font-size:8px;color:#68766f;width:100%;text-align:center"><span class="pageNumber"></span> / <span class="totalPages"></span></div>'})
+        writeFileSync(result.filePath,pdf);store.exported(d.id);changed();return {path:result.filePath}
+      } finally { printWindow.destroy() }
+    })
+    handle('backup',async()=>{
+      const result=await dialog.showSaveDialog(window!,{title:'Save backup',defaultPath:join(app.getPath('documents'),`classledger-backup-${localDay()}.sqlite`),filters:[{name:'ClassLedger backup',extensions:['sqlite']}]})
+      return result.canceled || !result.filePath?null:store.backup(result.filePath)
+    })
+    handle('restore',async()=>{
+      const selected=await dialog.showOpenDialog(window!,{title:'Restore ClassLedger backup',properties:['openFile'],filters:[{name:'ClassLedger backup',extensions:['sqlite']}]})
+      if(selected.canceled || !selected.filePaths[0])return null
+      const confirmation=await dialog.showMessageBox(window!,{type:'warning',title:'Restore backup?',message:'Replace your current records with this backup?',detail:'A safety copy of your current data will be saved first. Documents sent or payments recorded after the backup will need to be entered again.',buttons:['Cancel','Restore backup'],defaultId:0,cancelId:0,noLink:true})
+      if(confirmation.response!==1)return null
+      const s=store.restore(selected.filePaths[0]);applyLoginPreference();changed();return s
+    })
+    const icon=nativeImage.createFromPath(join(resources(),'icon.png')).resize({width:20,height:20})
+    tray=new Tray(icon);tray.setToolTip('ClassLedger');tray.setContextMenu(Menu.buildFromTemplate([{label:'Open ClassLedger',click:show},{type:'separator'},{label:'Quit',click:()=>{quitting=true;app.quit()}}]));tray.on('click',show)
+    if(process.env.ELECTRON_RENDERER_URL)await window.loadURL(process.env.ELECTRON_RENDERER_URL)
+    else await window.loadFile(join(__dirname,'../renderer/index.html'))
+    if(!process.argv.includes('--hidden'))show()
+    applyLoginPreference()
+    timer=setInterval(remind,60_000)
+    powerMonitor.on('resume',remind)
+    setTimeout(remind,2500)
+  }).catch(e=>{dialog.showErrorBox('ClassLedger could not start',String(e));app.quit()})
+  app.on('activate',show)
+  app.on('window-all-closed',()=>{if(!tray)app.quit()})
+  app.on('before-quit',()=>{quitting=true;if(timer)clearInterval(timer)})
+  app.on('will-quit',()=>{tray?.destroy();store?.close()})
+}

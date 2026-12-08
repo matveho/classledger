@@ -45,7 +45,7 @@ const common = {
 }
 export const reportSchema = z.object({
   ...common, kind: z.literal('report'), studentId: id, studentName: name,
-  from: day, to: day, lessonIds: z.array(id), summary: text, progress: text, nextSteps: text
+  from: day, to: day, lessonIds: z.array(id), message: text.default(''), summary: text, progress: text, nextSteps: text
 })
 export const invoiceSchema = z.object({
   ...common, kind: z.literal('invoice'), familyId: id, number: name, date: day, dueDate: day,
@@ -78,8 +78,8 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('lesson'), value: lessonSchema }),
   z.object({ type: z.literal('deleteLesson'), id }),
   z.object({ type: z.literal('settings'), value: settingsSchema }),
-  z.object({ type: z.literal('report'), studentId: id, from: day, to: day }),
-  z.object({ type: z.literal('editReport'), id, summary: text, progress: text, nextSteps: text }),
+  z.object({ type: z.literal('report'), studentId: id, from: day, to: day, message: text.default('') }),
+  z.object({ type: z.literal('editReport'), id, message: text, summary: text, progress: text, nextSteps: text }),
   z.object({ type: z.literal('invoice'), familyId: id, from: day, to: day, creditCents: cents, notes: text, dueDate: day }),
   z.object({ type: z.literal('editInvoice'), id, creditCents: cents, notes: text, dueDate: day }),
   z.object({ type: z.literal('sent'), id, sent: z.boolean() }),
