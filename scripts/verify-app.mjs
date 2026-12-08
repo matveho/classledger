@@ -3,6 +3,13 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
+const localDay = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const now = new Date()
+const periodStart = localDay(new Date(now.getFullYear(), now.getMonth() - 1, 1))
+const lessonDate = localDay(new Date(now.getFullYear(), now.getMonth() - 1, 6))
+const dueDate = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 14))
+
 const output = resolve(process.env.CLASSLEDGER_VERIFY_OUTPUT || 'verification/app')
 mkdirSync(output, { recursive: true })
 const dataDir =
@@ -47,7 +54,7 @@ try {
   await page.getByRole('button', { name: 'Close dialog' }).click()
 
   await page.getByRole('button', { name: 'Record lesson', exact: true }).first().click()
-  await page.getByLabel('Date', { exact: true }).fill('2026-11-06')
+  await page.getByLabel('Date', { exact: true }).fill(lessonDate)
   await page.getByLabel('Duration (minutes)').fill('90')
   await page.getByLabel('Jordan Rivera', { exact: true }).check()
   await page.getByLabel('Topic / project').fill('Genetic algorithms')
@@ -73,12 +80,12 @@ try {
   await page.getByLabel('Private notes for Jordan Rivera').fill('PRIVATE_STUDENT_SENTINEL')
   await page.getByRole('button', { name: 'Save lesson', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await page.getByLabel('Lesson month').fill('2026-11')
+  await page.getByLabel('Lesson month').fill(periodStart.slice(0, 7))
   await expect(page.getByRole('button', { name: /Genetic algorithms Jordan Rivera/ })).toBeVisible()
   await page.screenshot({ path: join(output, '02-main.png') })
 
   await page.getByRole('button', { name: 'Parent report', exact: true }).click()
-  await expect(page.getByLabel('From', { exact: true })).toHaveValue('2026-11-01')
+  await expect(page.getByLabel('From', { exact: true })).toHaveValue(periodStart)
   await page
     .getByLabel('Personal message to parents (optional)')
     .fill(
@@ -119,7 +126,7 @@ try {
 
   await page.getByRole('button', { name: 'Invoice', exact: true }).click()
   await page.getByLabel('Credit (CAD)', { exact: true }).fill('7.50')
-  await page.getByLabel('Due date', { exact: true }).fill('2026-12-15')
+  await page.getByLabel('Due date', { exact: true }).fill(dueDate)
   await page.getByLabel('Invoice note (optional)').fill('Credit applied for the previous session.')
   await page.getByRole('button', { name: 'Create & preview', exact: true }).click()
   await expect(page.getByRole('dialog')).toContainText('CL-0001')
@@ -141,7 +148,7 @@ try {
   await page.getByRole('button', { name: 'Schedule', exact: true }).click()
   await page.getByRole('button', { name: 'Add weekly class', exact: true }).click()
   await page.getByLabel('Class name').fill('Programming workshop')
-  await page.getByLabel('First date').fill('2026-12-07')
+  await page.getByLabel('First date').fill(localDay(now))
   await page.getByLabel('Day', { exact: true }).selectOption('1')
   await page.getByRole('button', { name: 'Save schedule', exact: true }).click()
   await page.getByRole('button', { name: 'Close dialog' }).click()
@@ -176,6 +183,10 @@ try {
   await expect(page.getByLabel('Your name / business name')).toHaveValue('Alex Morgan')
   await page.getByRole('button', { name: 'Close dialog' }).click()
   await page.screenshot({ path: join(output, '05-restored.png') })
+  writeFileSync(
+    join(output, 'final-state.json'),
+    JSON.stringify(await page.evaluate(() => window.ledger.state()), null, 2),
+  )
   expect(errors).toEqual([])
   writeFileSync(
     join(output, 'result.json'),

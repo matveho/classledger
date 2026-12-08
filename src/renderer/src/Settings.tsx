@@ -110,6 +110,9 @@ export default function Settings() {
               the main screen.
             </p>
           ) : null}
+          {info?.notificationError ? (
+            <p className="error">Reminder could not be displayed: {info.notificationError}</p>
+          ) : null}
           <section className="backup-section">
             <h3>Backups</h3>
             <p className="hint">

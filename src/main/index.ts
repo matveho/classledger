@@ -31,6 +31,8 @@ let window: BrowserWindow | null = null,
   store: Store,
   quitting = false
 let timer: ReturnType<typeof setInterval> | undefined
+let notificationPending = false
+let notificationError = ''
 const resources = () => join(app.getAppPath(), 'resources')
 const reportFonts = () =>
   fontFaces(
@@ -62,7 +64,7 @@ function remind() {
       today = localDay(),
       tasks = pendingTasks(state)
     changed()
-    if (!state.settings.notifications || !Notification.isSupported()) return
+    if (!state.settings.notifications || !Notification.isSupported() || notificationPending) return
     const due = tasks.filter((t) => state.notified[t.key] !== today)
     if (!due.length) return
     const notification = new Notification({
@@ -73,12 +75,26 @@ function remind() {
           : `${due.length} items need your attention. Open ClassLedger to review them.`,
       icon: join(resources(), 'icon.png'),
     })
+    notificationPending = true
+    const timeout = setTimeout(() => {
+      notificationPending = false
+    }, 15_000)
     notification.on('click', show)
+    notification.once('show', () => {
+      clearTimeout(timeout)
+      notificationPending = false
+      notificationError = ''
+      store.notified(
+        due.map((t) => t.key),
+        today,
+      )
+    })
+    notification.once('failed', (_event, error) => {
+      clearTimeout(timeout)
+      notificationPending = false
+      notificationError = error || 'Windows could not display the reminder.'
+    })
     notification.show()
-    store.notified(
-      due.map((t) => t.key),
-      today,
-    )
   } catch (e) {
     console.error('Reminder check failed:', e)
   }
@@ -106,7 +122,7 @@ else {
         minWidth: 920,
         minHeight: 650,
         title: 'ClassLedger',
-        backgroundColor: '#f6f7f5',
+        backgroundColor: '#ffffff',
         icon: join(resources(), 'icon.png'),
         show: false,
         webPreferences: {
@@ -162,6 +178,7 @@ else {
         lastBackup: store.lastBackup,
         backupError: store.backupError,
         notificationsSupported: Notification.isSupported(),
+        notificationError,
       }))
       handle('openDataFolder', async () => {
         const error = await shell.openPath(app.getPath('userData'))

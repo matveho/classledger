@@ -355,3 +355,76 @@ test('payment records must be removed before invoice voiding', (t) => {
   store.mutate({ type: 'void', id: d.id, reason: 'corrected' })
   assert.ok(store.get().documents[0].voidedAt)
 })
+
+test('shared classes produce separate family invoices and individual observations', (t) => {
+  const { store } = fixture(t)
+  store.mutate({
+    type: 'family',
+    value: {
+      ...store.get().families[0],
+      id: 'second-family',
+      name: 'Chen family',
+      email: 'chen@example.com',
+    },
+  })
+  store.mutate({
+    type: 'student',
+    value: {
+      id: 'second-student',
+      familyId: 'second-family',
+      name: 'Taylor Chen',
+      archived: false,
+    },
+  })
+  const shared = lesson()
+  shared.participants.push({
+    ...shared.participants[0],
+    studentId: 'second-student',
+    progress: 'OTHER_STUDENT_OBSERVATION',
+    privateNotes: 'OTHER_PRIVATE_NOTE',
+  })
+  store.mutate({ type: 'lesson', value: shared })
+  const first = invoice(store)
+  const second = store
+    .mutate({
+      type: 'invoice',
+      familyId: 'second-family',
+      from: '2026-11-01',
+      to: '2026-11-30',
+      dueDate: '2026-12-15',
+      creditCents: 0,
+      notes: '',
+    })
+    .documents.at(-1) as Invoice
+  assert.equal(first.items.length, 1)
+  assert.equal(second.items.length, 1)
+  assert.equal(first.items[0].studentId, 'student')
+  assert.equal(second.items[0].studentId, 'second-student')
+  const report = store
+    .mutate({
+      type: 'report',
+      studentId: 'student',
+      from: '2026-11-01',
+      to: '2026-11-30',
+      message: '',
+    })
+    .documents.at(-1) as Report
+  assert.doesNotMatch(documentHtml(report), /OTHER_STUDENT_OBSERVATION|OTHER_PRIVATE_NOTE/)
+})
+
+test('monthly summaries do not repeat identical observations', (t) => {
+  const { store } = fixture(t)
+  store.mutate({ type: 'lesson', value: lesson() })
+  store.mutate({ type: 'lesson', value: lesson('next', '2026-11-13') })
+  const report = store
+    .mutate({
+      type: 'report',
+      studentId: 'student',
+      from: '2026-11-01',
+      to: '2026-11-30',
+      message: '',
+    })
+    .documents.at(-1) as Report
+  assert.equal(report.progress.split('Explained selection independently.').length - 1, 1)
+  assert.equal(report.lessonIds.length, 2)
+})

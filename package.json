@@ -1,6 +1,6 @@
 {
   "name": "classledger",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Lessons, monthly parent reports, and invoices for independent tutors.",
   "private": true,
   "main": "out/main/index.js",

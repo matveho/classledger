@@ -205,6 +205,7 @@ export type Info = {
   lastBackup: string
   backupError: string
   notificationsSupported: boolean
+  notificationError: string
 }
 export interface LedgerApi {
   state(): Promise<State>

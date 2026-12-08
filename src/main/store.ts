@@ -383,14 +383,20 @@ export class Store {
           summary: lessons
             .map((l) => `${formatDate(l.date)} · ${l.topic || 'Programming lesson'}\n${l.work}`)
             .join('\n\n'),
-          progress: observations
-            .filter(({ p }) => p.progress || p.challenges)
-            .map(({ p }) =>
-              [p.progress, p.challenges ? `Working on: ${p.challenges}` : '']
-                .filter(Boolean)
-                .join('\n'),
-            )
-            .join('\n\n'),
+          progress: [
+            ...new Set(
+              observations
+                .filter(({ p }) => p.progress || p.challenges)
+                .map(({ p }) =>
+                  [
+                    p.progress.trim(),
+                    p.challenges.trim() ? `Working on: ${p.challenges.trim()}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join('\n'),
+                ),
+            ),
+          ].join('\n\n'),
           nextSteps: [
             ...new Set(observations.map(({ p }) => p.nextSteps.trim()).filter(Boolean)),
           ].join('\n'),
