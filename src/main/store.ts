@@ -528,7 +528,14 @@ export class Store {
       case 'editReportInvoice': {
         const d = usableDoc()
         assert(d.kind === 'report', 'Select a report.')
-        assert(!d.sentAt || (d.message === c.message && d.summary === c.summary && d.progress === c.progress && d.nextSteps === c.nextSteps), 'Only unsent reports can be edited.')
+        assert(
+          !d.sentAt ||
+            (d.message === c.message &&
+              d.summary === c.summary &&
+              d.progress === c.progress &&
+              d.nextSteps === c.nextSteps),
+          'Only unsent reports can be edited.',
+        )
         if (d.kind === 'report' && !d.sentAt)
           this.apply(state, {
             type: 'editReport',
@@ -643,7 +650,10 @@ export class Store {
         delete state.notified[c.key]
         break
     }
-    if (doc?.kind === 'invoice' && ['editInvoice', 'payment', 'removePayment', 'void'].includes(c.type)) {
+    if (
+      doc?.kind === 'invoice' &&
+      ['editInvoice', 'payment', 'removePayment', 'void'].includes(c.type)
+    ) {
       doc.exportedAt = ''
       for (const report of state.documents)
         if (report.kind === 'report' && report.invoiceId === doc.id) report.exportedAt = ''

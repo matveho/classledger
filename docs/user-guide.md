@@ -4,13 +4,13 @@
 
 Set your name and payment instructions in **Settings**. These are copied into new documents. Existing documents keep the details they were created with.
 
-In **Students**, add a family and its parent contact. Set its rate, whether that rate is hourly or per lesson, invoice frequency, and payment terms. Then add the student or students who belong to that family. The rate is charged per student, including when several students share a lesson.
+In **Students**, add a family and its parent contact. Set its rate, whether that rate is hourly or per lesson, invoice frequency, and payment terms. Then add the student or students who belong to that family. Each student can have a phone number, Discord handle, and several email addresses. **CC students on emails** is enabled by default in Settings. Only students covered by the selected report or invoice are copied; duplicate addresses and the parent’s address are omitted. The rate is charged per student, including when several students share a lesson.
 
 **Schedule** creates a weekly class. Choose the day, start date, time, length, and students. Upcoming sessions appear four weeks ahead. On reopening the app, any missed sessions since the schedule's start are also created so you can record or cancel them. Editing a schedule changes future scheduled sessions; completed lessons keep their history. Stopping and restarting a schedule preserves explicitly cancelled lessons.
 
 ## After a lesson
 
-Open a scheduled lesson or choose **Record lesson**. Set its status to **Completed**, confirm its duration and attendance, and write a short shared summary. Record each student's progress, practice needs, and next steps.
+Open a scheduled lesson or choose **Record lesson**. Set its status to **Completed**, confirm its duration and attendance, and write a short shared summary. Expand a student’s **Attendance & progress** section when you want to record progress, practice needs, or next steps. It is folded by default. Rates are set in the family editor, not in the lesson form.
 
 Use the private class or student notes for information that should remain in the app. They are excluded from report generation, PDFs, and copied email text.
 
@@ -20,13 +20,15 @@ Existing lessons keep their recorded rates when a family's default rate changes.
 
 ## Monthly parent reports
 
-Select **Parent report**, choose a student, and confirm the dates. The previous calendar month is selected by default. For a single-class report, set both dates to that class's date.
+Select **Report + invoice** to prepare both together, or **Parent report** for a report alone. Choose a student and confirm the dates. The previous calendar month is selected by default. For a single-class report, set both dates to that class's date.
 
 The report includes attended, completed classes in the selected period. A personal message can introduce the month, explain your approach, or address the parents directly. It appears above the lesson content. This message and all generated report sections can be edited in the preview before sending.
 
+The combined PDF puts the student report first and the family invoice on a new page. It reuses a matching saved report or invoice, preserving reviewed text and recorded payments, rather than charging lessons twice. The combined preview includes both documents; exporting and marking it sent updates both records. An invoice covering only part of the requested period must be handled separately or combined using its matching date range.
+
 Save edits before exporting. Empty progress or next-step sections are omitted from the PDF. Long content continues across pages with page numbering and embedded fonts. The preview displays the same text and styling in a continuous view; the exported PDF is paginated for Letter paper.
 
-The report is a saved copy: editing lesson notes later does not change it. Open an unsent report to edit that copy. An identical student/date range cannot be generated twice while its earlier report is active. Void an obsolete report if you need to regenerate it from current lesson notes.
+The report is a saved copy: editing lesson notes later does not change it. Open an unsent report to edit that copy. An identical student/date range cannot be generated twice while its earlier report is active. Void an obsolete report if you need to regenerate it from current lesson notes. **Void report** takes effect immediately, with no reason or confirmation.
 
 **Export PDF** saves the document to a location you choose. **Copy email** copies a recipient, subject, and short message. Paste these into your email app and attach the PDF. Once you have sent it, use **Mark sent**. **Undo sent** corrects an accidentally recorded sent status. ClassLedger does not send email automatically.
 
@@ -58,6 +60,14 @@ After every successful change, the app refreshes that day's automatic backup in 
 
 **Restore backup** first validates the selected file, asks before replacing the current records, and saves a `before-restore-...sqlite` safety copy in the data folder. If you chose the wrong backup, restore that safety copy. A corrupt or unsupported backup is rejected without replacing the current records.
 
-Run a newer installer to update the app. Installation and uninstallation do not remove your data. Do not copy an open working database manually; use **Save backup** to create a consistent copy.
+The app checks the public GitHub release feed at startup and every six hours. You can also choose **Check for updates** in Settings. **Update & restart** downloads the installer, verifies its checksum, creates a safety backup, installs silently, and reopens the app. Save or close any open editor first. A failed download does not close the app or install anything. Versions before 1.1.0 need one manual installer upgrade to gain this feature. Installation and uninstallation do not remove your data. Do not copy an open working database manually; use **Save backup** to create a consistent copy.
 
 Archived students remain in reports, invoices, and historical lessons. Stop their active schedules before archiving them. Students with lesson history cannot be moved between families; create a new student record for a new billing relationship.
+
+## Deleting records
+
+Use **Delete** beside a lesson, document, student, or weekly class. Families can be deleted from their editor. A confirmation is required, and there is no trash or undo list. Voided documents can be deleted after enabling **Show voided documents**. Paid invoices can also be deleted; their recorded payments are removed with them. Invoice numbers are never reused.
+
+Deleting a lesson preserves already-generated report and invoice copies. A deleted recurring occurrence will not be generated again. Deleting a weekly class removes its future scheduled sessions and stops recurrence; completed and past sessions remain independent lessons.
+
+Deleting a student removes their participation in lessons and schedules. Shared classes retain other students; empty classes are removed. Deleting a family also deletes its students and their lesson participation. Saved documents remain until you delete them separately. Deleting an invoice releases its lesson charges for billing again and removes it from any linked report PDF.

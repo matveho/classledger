@@ -6,18 +6,18 @@ The interface uses plain lists and square controls. Reports and invoices use an 
 
 ## Install
 
-Run `ClassLedger-Setup-1.0.1.exe` on 64-bit Windows (verified on Windows 11). The installer creates Start menu and desktop shortcuts. It installs for the current Windows user without requiring a database, Node.js, or a web account.
+Download the installer from [GitHub Releases](https://github.com/matveho/classledger/releases/latest) and run `ClassLedger-Setup-1.1.0.exe` on 64-bit Windows (verified on Windows 11). The installer creates Start menu and desktop shortcuts. It installs for the current Windows user without requiring a database, Node.js, or a web account.
 
-The installer is unsigned. Windows may identify the publisher as unknown. Updates are installed by running a newer installer; existing records remain in your Windows profile. Uninstalling the app keeps those records and backups.
+The installer is unsigned. Windows may identify the publisher as unknown. From 1.1.0 onward, the app checks GitHub Releases for updates. Click **Update & restart** to download and install the newer version. Existing records remain in your Windows profile, and a safety backup is saved before installation. Uninstalling the app keeps those records and backups.
 
 ## Use
 
 1. Open **Settings** and enter your name, contact information, and payment instructions.
 2. Open **Students**. Add a family with its parent contact and rate, then add students to it. Rates apply per student.
 3. Add a weekly class through **Schedule**, or use **Record lesson** for individual classes.
-4. After a class, record attendance, shared lesson content, and individual progress. Open a scheduled lesson and change its status to **Completed**. Private notes stay out of parent reports.
-5. At the end of the month, choose **Parent report**. The default range is the previous calendar month. Add a personal message, create the report, and edit its preview. Use **Export PDF**, then **Copy email**. Send the email and PDF through your own email app, then select **Mark sent**.
-6. Choose **Invoice** to bill completed lessons. Review the date range, credits, and due date. Export and send it, then record payments as they arrive.
+4. After a class, record shared lesson content. Attendance and individual progress are optional, collapsed fields. Open a scheduled lesson and change its status to **Completed**. Private notes stay out of parent reports.
+5. At the end of the month, choose **Report + invoice** for one PDF, or **Parent report** for a report alone. The default range is the previous calendar month. Add a personal message, create the report, and edit its preview. Use **Export PDF**, then **Copy email**. Send the email and PDF through your own email app, then select **Mark sent**.
+6. Choose **Invoice** when you only need to bill completed lessons. Review the date range, credits, and due date. Export and send it, then record payments as they arrive.
 
 Pending notes, monthly reports, unsent documents, uninvoiced lessons, and overdue payments appear in **To finish** on the same screen. The clock button snoozes a reminder for 24 hours; expand the snoozed list to resume it early.
 
@@ -33,6 +33,7 @@ npm run dev
 npm test
 npm run build
 npm run test:app
+node scripts/verify-feedback.mjs
 npm run dist
 ```
 
@@ -41,6 +42,8 @@ Electron, React, TypeScript, SQLite (`node:sqlite`), electron-vite, and electron
 The renderer is sandboxed, has no Node.js access, and uses a small validated preload API. Reports escape user text and block executable content. Fonts are bundled, and the app has no required network services.
 
 `npm run test:app` drives the real Electron app with a temporary data directory and fictional records. It substitutes only native file-picker results so it can verify actual PDF export, backup, and restore without manual path entry. Set `CLASSLEDGER_EXECUTABLE` to an installed executable to run the same workflow against an installed copy. `CLASSLEDGER_VERIFY_DATA` and `CLASSLEDGER_VERIFY_OUTPUT` select separate verification directories.
+
+Stable version tags such as `v1.1.0` run the Windows release workflow. It tests, builds, and publishes the installer, blockmap, checksums, and update manifest. See [releasing](docs/releasing.md).
 
 The installer is written to `release/`. Build artifacts, test records, PDFs, and databases are excluded from Git. IBM Plex fonts are distributed under the [SIL Open Font License](resources/fonts/OFL.txt).
 
