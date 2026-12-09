@@ -44,8 +44,14 @@ export const participantSchema = z.object({
   nextSteps: text,
   privateNotes: text,
 })
+export const classSchema = z.object({
+  id,
+  name,
+  studentIds: z.array(id).max(100),
+})
 export const lessonSchema = z.object({
   id,
+  classId: z.string().max(100).default(''),
   date: day,
   time,
   duration: z.number().int().min(5).max(1440),
@@ -60,6 +66,7 @@ export const lessonSchema = z.object({
 })
 export const seriesSchema = z.object({
   id,
+  classId: z.string().max(100).default(''),
   title: name,
   weekday: z.number().int().min(0).max(6),
   time,
@@ -138,6 +145,7 @@ export const stateSchema = z.object({
   settings: settingsSchema,
   families: z.array(familySchema),
   students: z.array(studentSchema),
+  classes: z.array(classSchema).default([]),
   series: z.array(seriesSchema),
   lessons: z.array(lessonSchema),
   deletedLessons: z.array(z.object({ id, seriesId: z.string(), date: day })).default([]),
@@ -149,6 +157,7 @@ export const stateSchema = z.object({
 })
 export type Family = z.infer<typeof familySchema>
 export type Student = z.infer<typeof studentSchema>
+export type ClassGroup = z.infer<typeof classSchema>
 export type Participant = z.infer<typeof participantSchema>
 export type Lesson = z.infer<typeof lessonSchema>
 export type Series = z.infer<typeof seriesSchema>
@@ -161,6 +170,8 @@ export type State = z.infer<typeof stateSchema>
 export const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('family'), value: familySchema }),
   z.object({ type: z.literal('student'), value: studentSchema }),
+  z.object({ type: z.literal('class'), value: classSchema, schedule: seriesSchema.nullable() }),
+  z.object({ type: z.literal('deleteClass'), id }),
   z.object({ type: z.literal('series'), value: seriesSchema }),
   z.object({ type: z.literal('lesson'), value: lessonSchema }),
   z.object({ type: z.literal('deleteLesson'), id }),
@@ -259,14 +270,14 @@ export type UpdateStatus = {
   error: string
 }
 export const contextMenuSchema = z.object({
-  kind: z.enum(['lesson', 'document', 'student', 'family', 'series']),
+  kind: z.enum(['lesson', 'document', 'student', 'family', 'series', 'class']),
   id,
   editing: z.boolean().default(false),
   dirty: z.boolean().default(false),
   editable: z.boolean().default(false),
 })
 export type ContextMenuRequest = z.input<typeof contextMenuSchema>
-export type ContextAction = 'open' | 'delete' | 'export' | 'copyEmail' | 'sent' | 'void'
+export type ContextAction = 'open' | 'delete' | 'export' | 'copyEmail' | 'sent' | 'void' | 'record'
 export interface LedgerApi {
   state(): Promise<State>
   mutate(command: Command): Promise<State>
@@ -346,6 +357,7 @@ export function emptyState(): State {
     },
     families: [],
     students: [],
+    classes: [],
     series: [],
     lessons: [],
     deletedLessons: [],

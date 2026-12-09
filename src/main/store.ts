@@ -34,8 +34,32 @@ function replace<T extends { id: string }>(list: T[], item: T) {
 function unique(values: string[]) {
   return new Set(values).size === values.length
 }
+function migrateClasses(state: State): boolean {
+  let changed = false
+  for (const series of state.series) {
+    if (!series.classId) {
+      series.classId = series.id
+      state.classes.push({ id: series.id, name: series.title, studentIds: [...series.studentIds] })
+      changed = true
+    }
+    for (const lesson of state.lessons) {
+      if (lesson.seriesId === series.id && !lesson.classId) {
+        lesson.classId = series.classId
+        changed = true
+      }
+    }
+  }
+  return changed
+}
 export function validateState(state: State): void {
-  for (const list of [state.families, state.students, state.series, state.lessons, state.documents])
+  for (const list of [
+    state.families,
+    state.students,
+    state.classes,
+    state.series,
+    state.lessons,
+    state.documents,
+  ])
     assert(unique(list.map((x) => x.id)), 'Duplicate record identifiers.')
   const families = new Set(state.families.map((f) => f.id)),
     students = new Set(state.students.map((s) => s.id)),
@@ -43,7 +67,18 @@ export function validateState(state: State): void {
   state.students.forEach((s) =>
     assert(families.has(s.familyId), 'Student family no longer exists.'),
   )
+  state.classes.forEach((c) => {
+    assert(
+      unique(c.studentIds) && c.studentIds.every((id) => students.has(id)),
+      'Invalid class students.',
+    )
+  })
+  assert(
+    unique(state.series.filter((s) => s.classId).map((s) => s.classId)),
+    'A class can have only one weekly schedule.',
+  )
   state.series.forEach((s) => {
+    assert(!s.classId || state.classes.some((c) => c.id === s.classId), 'Invalid schedule class.')
     assert(
       s.studentIds.every((id) => students.has(id)) && unique(s.studentIds),
       'Invalid schedule students.',
@@ -52,6 +87,7 @@ export function validateState(state: State): void {
     assert(s.startDate >= '2000-01-01', 'Schedule must start in 2000 or later.')
   })
   state.lessons.forEach((l) => {
+    assert(!l.classId || state.classes.some((c) => c.id === l.classId), 'Invalid lesson class.')
     assert(
       unique(l.participants.map((p) => p.studentId)) &&
         l.participants.every((p) => students.has(p.studentId)),
@@ -219,6 +255,7 @@ export class Store {
         state.lessons.push({
           id: randomUUID(),
           seriesId: series.id,
+          classId: series.classId,
           date,
           time: series.time,
           duration: series.duration,
@@ -236,7 +273,9 @@ export class Store {
   }
   materialize(): State {
     const s = this.get()
-    return this.generate(s) ? this.persist(s) : s
+    const migrated = migrateClasses(s)
+    const generated = this.generate(s)
+    return migrated || generated ? this.persist(s) : s
   }
   mutate(input: Command): State {
     return this.persist(this.apply(this.get(), commandSchema.parse(input)))
@@ -275,7 +314,57 @@ export class Store {
         )
         state.settings = c.value
         break
+      case 'class': {
+        const old = state.classes.find((group) => group.id === c.value.id)
+        const previousSchedule = state.series.find((s) => s.classId === c.value.id)
+        replace(state.classes, c.value)
+        validateState(state)
+        for (const l of state.lessons.filter(
+          (l) => l.classId === c.value.id && l.status === 'scheduled' && l.date >= localDay(),
+        )) {
+          if (old && l.topic === old.name) l.topic = c.value.name
+          if (
+            old &&
+            JSON.stringify(old.studentIds) !== JSON.stringify(c.value.studentIds) &&
+            c.value.studentIds.length
+          ) {
+            l.participants = c.value.studentIds.map(
+              (id) => l.participants.find((p) => p.studentId === id) || this.participant(state, id),
+            )
+          }
+        }
+        if (c.schedule) {
+          assert(
+            c.value.studentIds.length > 0,
+            'Choose at least one student for a weekly schedule.',
+          )
+          assert(
+            !state.series.some((s) => s.id === c.schedule!.id && s.classId !== c.value.id),
+            'This schedule belongs to another class.',
+          )
+          this.apply(state, {
+            type: 'series',
+            value: {
+              ...c.schedule,
+              id: previousSchedule?.id || c.schedule.id,
+              classId: c.value.id,
+              title: c.value.name,
+              studentIds: [...c.value.studentIds],
+            },
+          })
+        } else if (previousSchedule)
+          this.apply(state, { type: 'deleteSeries', id: previousSchedule.id })
+        break
+      }
       case 'series': {
+        if (!c.value.classId) {
+          c.value.classId = state.series.find((s) => s.id === c.value.id)?.classId || c.value.id
+          replace(state.classes, {
+            id: c.value.classId,
+            name: c.value.title,
+            studentIds: [...c.value.studentIds],
+          })
+        }
         validateState({
           ...state,
           series: [...state.series.filter((s) => s.id !== c.value.id), c.value],
@@ -301,7 +390,8 @@ export class Store {
               l.scheduleCancelled = false
               l.time = c.value.time
               l.duration = c.value.duration
-              l.topic = c.value.title
+              if (l.topic === old.title) l.topic = c.value.title
+              l.classId = c.value.classId
               l.participants = c.value.studentIds.map(
                 (id) =>
                   l.participants.find((p) => p.studentId === id) || this.participant(state, id),
@@ -370,11 +460,28 @@ export class Store {
         state.series = state.series.filter((s) => s.id !== c.id)
         break
       }
+      case 'deleteClass': {
+        assert(
+          state.classes.some((group) => group.id === c.id),
+          'Class not found.',
+        )
+        for (const series of [...state.series].filter((s) => s.classId === c.id))
+          this.apply(state, { type: 'deleteSeries', id: series.id })
+        for (const lesson of [...state.lessons].filter((l) => l.classId === c.id)) {
+          if (lesson.status === 'scheduled' && lesson.date >= localDay())
+            this.apply(state, { type: 'deleteLesson', id: lesson.id })
+          else lesson.classId = ''
+        }
+        state.classes = state.classes.filter((group) => group.id !== c.id)
+        break
+      }
       case 'deleteStudent': {
         assert(
           state.students.some((s) => s.id === c.id),
           'Student not found.',
         )
+        for (const group of state.classes)
+          group.studentIds = group.studentIds.filter((id) => id !== c.id)
         for (const series of [...state.series].filter((s) => s.studentIds.includes(c.id))) {
           if (series.studentIds.length === 1)
             this.apply(state, { type: 'deleteSeries', id: series.id })
@@ -726,6 +833,7 @@ export class Store {
         { json: string } | undefined
       assert(row, 'This is not a ClassLedger backup.')
       restored = stateSchema.parse(JSON.parse(row.json))
+      migrateClasses(restored)
       validateState(restored)
     } finally {
       candidate.close()

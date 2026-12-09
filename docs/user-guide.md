@@ -6,7 +6,11 @@ Set your name and payment instructions in **Settings**. These are copied into ne
 
 In **Students**, add a family and its parent contact. Set its rate, whether that rate is hourly or per lesson, invoice frequency, and payment terms. Then add the student or students who belong to that family. Each student can have a phone number, Discord handle, and several email addresses. **CC students on emails** is enabled by default in Settings. Only students covered by the selected report or invoice are copied; duplicate addresses and the parent’s address are omitted. The rate is charged per student, including when several students share a lesson.
 
-**Schedule** creates a weekly class. Choose the day, start date, time, length, and students. Upcoming sessions appear four weeks ahead. On reopening the app, any missed sessions since the schedule's start are also created so you can record or cancel them. Editing a schedule changes future scheduled sessions; completed lessons keep their history. Stopping and restarting a schedule preserves explicitly cancelled lessons.
+Open **Classes**, choose **New class**, give it a name, and select its students. A class can include students from different families; each keeps their own family’s rate. Classes do not need a schedule.
+
+Turn on **Weekly schedule** when needed, then set its day, time, length, and dates. Upcoming lessons appear four weeks ahead. Existing weekly schedules become classes automatically. Roster and schedule changes update future scheduled lessons; completed lessons retain their attendance and notes. **Paused** stops future sessions; resuming preserves explicitly cancelled lessons. Removing the weekly schedule removes future scheduled lessons and keeps the class.
+
+Choose **Record lesson** next to a class, or select a **Class** in the lesson editor, to fill its students. If the class has a scheduled lesson today, its **Record lesson** action opens that lesson and selects Completed, avoiding a duplicate. Adjusting the lesson’s students does not change the saved class roster. Right-click a class to edit it, record a lesson, or delete it. Deleting a class removes its future scheduled lessons and preserves completed lessons and saved documents.
 
 ## After a lesson
 
@@ -60,7 +64,7 @@ After every successful change, the app refreshes that day's automatic backup in 
 
 **Restore backup** first validates the selected file, asks before replacing the current records, and saves a `before-restore-...sqlite` safety copy in the data folder. If you chose the wrong backup, restore that safety copy. A corrupt or unsupported backup is rejected without replacing the current records.
 
-The app checks the public GitHub release feed at startup and every six hours. You can also choose **Check for updates** in Settings. **Update & restart** downloads the installer, verifies its checksum, creates a safety backup, installs silently, and reopens the app. Save or close any open editor first. A failed download does not close the app or install anything. Versions before 1.1.1 need one manual installer upgrade to gain this feature. Installation and uninstallation do not remove your data. Do not copy an open working database manually; use **Save backup** to create a consistent copy.
+The app checks the public GitHub release feed every time it starts. An available update shows a notification and progress, then downloads, verifies its checksum, creates a safety backup, installs, and reopens automatically before you start editing. An offline or failed check lets you continue using the app. Checks every six hours and **Check for updates** in Settings offer **Update & restart** instead of interrupting your work. Save or close any editor before using that button. A failed download does not close the app or install anything. Versions before 1.1.1 need one manual installer upgrade to gain this feature. Installation and uninstallation do not remove your data. Do not copy an open working database manually; use **Save backup** to create a consistent copy.
 
 Archived students remain in reports, invoices, and historical lessons. Stop their active schedules before archiving them. Students with lesson history cannot be moved between families; create a new student record for a new billing relationship.
 

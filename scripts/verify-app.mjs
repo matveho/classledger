@@ -148,12 +148,16 @@ try {
   await page.screenshot({ path: join(output, '04-invoice-preview.png') })
   await page.getByRole('button', { name: 'Close dialog' }).click()
 
-  await page.getByRole('button', { name: 'Schedule', exact: true }).click()
-  await page.getByRole('button', { name: 'Add weekly class', exact: true }).click()
+  await page.getByRole('button', { name: 'Classes', exact: true }).click()
+  await page.getByRole('button', { name: 'New class', exact: true }).click()
+  await page.getByLabel('Jordan Rivera', { exact: true }).check()
+  await page.getByLabel('Weekly schedule', { exact: true }).check()
   await page.getByLabel('Class name').fill('Programming workshop')
   await page.getByLabel('First date').fill(localDay(now))
   await page.getByLabel('Day', { exact: true }).selectOption('1')
-  await page.getByRole('button', { name: 'Save schedule', exact: true }).click()
+  await page.getByRole('button', { name: 'Save class', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Classes', exact: true })).toBeVisible()
+  expect((await page.evaluate(() => window.ledger.state())).series).toHaveLength(1)
   await page.getByRole('button', { name: 'Close dialog' }).click()
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -170,7 +174,9 @@ try {
   page = await app.firstWindow()
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('dialog', (d) => d.accept())
-  await expect(page.getByRole('heading', { name: 'Ready for class, Alex?', exact: true })).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'Ready for class, Alex?', exact: true }),
+  ).toBeVisible()
   state = await page.evaluate(() => window.ledger.state())
   expect(state.documents).toEqual(before.documents)
   expect(state.lessons).toEqual(before.lessons)

@@ -25,14 +25,15 @@ import {
 } from '../../shared/model'
 import { UiContext, useRecordMenu } from './ui'
 import People from './People'
-import { LessonEditor, ScheduleEditor } from './LessonEditor'
+import { LessonEditor } from './LessonEditor'
+import Classes from './Classes'
 import { DocumentEditor, GenerateDocument } from './Documents'
 import Settings from './Settings'
 import { useUpdates } from './Updates'
 
 type View =
-  | { kind: 'people' | 'schedule' | 'settings' }
-  | { kind: 'lesson'; initial?: Lesson }
+  | { kind: 'people' | 'classes' | 'settings' }
+  | { kind: 'lesson'; initial?: Lesson; classId?: string }
   | { kind: 'document'; id: string }
   | {
       kind: 'generate'
@@ -156,6 +157,16 @@ export default function App() {
     d.setMonth(d.getMonth() + n)
     setMonth(localDay(d).slice(0, 7))
   }
+  const recordClass = (classId: string) => {
+    const scheduled = state.lessons.find(
+      (l) => l.classId === classId && l.date === localDay() && l.status === 'scheduled',
+    )
+    open({
+      kind: 'lesson',
+      classId,
+      initial: scheduled ? { ...scheduled, status: 'completed' } : undefined,
+    })
+  }
   return (
     <UiContext value={{ state, busy, error, message, run, mutate, close, notice: setMessage }}>
       {update.startup ||
@@ -207,8 +218,8 @@ export default function App() {
             <button onClick={() => open({ kind: 'people' })}>
               <Users size={17} /> Students
             </button>
-            <button onClick={() => open({ kind: 'schedule' })} disabled={!state.students.length}>
-              <CalendarDays size={17} /> Schedule
+            <button onClick={() => open({ kind: 'classes' })}>
+              <CalendarDays size={17} /> Classes
             </button>
             <button
               aria-label="Settings"
@@ -401,6 +412,10 @@ export default function App() {
                       <div className="lesson-info">
                         <strong>{l.topic || 'Programming lesson'}</strong>
                         <span>
+                          {l.classId &&
+                          state.classes.find((c) => c.id === l.classId)?.name !== l.topic
+                            ? `${state.classes.find((c) => c.id === l.classId)?.name} · `
+                            : ''}
                           {l.participants
                             .map((p) => state.students.find((s) => s.id === p.studentId)?.name)
                             .join(', ')}
@@ -545,9 +560,9 @@ export default function App() {
       {view?.kind === 'people' ? (
         <People />
       ) : view?.kind === 'lesson' ? (
-        <LessonEditor initial={view.initial} />
-      ) : view?.kind === 'schedule' ? (
-        <ScheduleEditor />
+        <LessonEditor initial={view.initial} classId={view.classId} />
+      ) : view?.kind === 'classes' ? (
+        <Classes recordLesson={recordClass} />
       ) : view?.kind === 'settings' ? (
         <Settings />
       ) : view?.kind === 'generate' ? (

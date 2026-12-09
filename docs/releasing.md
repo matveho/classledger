@@ -16,7 +16,9 @@ Each release includes `ClassLedger-Setup-<version>.exe`, its `.blockmap`, `lates
 
 ## Update behavior
 
-The app checks on startup and every six hours, and Settings has a manual check. An available update displays **Update & restart**. The user clicks once; the app downloads with progress, verifies the SHA-512 in the HTTPS release manifest, backs up SQLite, runs the per-user NSIS installer silently, and restarts. Editing is disabled during that operation. It does not install merely because the app is closed.
+On every startup, the app checks for updates before editing is enabled. If a newer version is available, it shows a Windows notification and in-app progress, downloads the installer, verifies the SHA-512 in the HTTPS release manifest, backs up SQLite, installs silently, and restarts. An offline check times out after 12 seconds and opens the app with a retry option. Notifications suppressed by Windows do not block the update.
+
+Checks during use (every six hours or from Settings) offer **Update & restart** so they cannot interrupt unsaved work. Closing the app does not trigger installation.
 
 The updater rejects prereleases and downgrades. Errors leave the current app and records in place with a retry button. Pre-update snapshots are saved under the local `backups` directory. Old releases without the updater need one manual installation of 1.1.1 or later.
 

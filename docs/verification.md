@@ -1,10 +1,10 @@
 # Release verification
 
-Target: ClassLedger 1.1.1, Windows x64. Verified on Windows 11 on December 7, 2026 (December 8 UTC).
+Target: ClassLedger 1.2.0, Windows x64. Source verification completed on Windows 11 on December 8, 2026.
 
 ## Automated coverage
 
-`npm test` passes 26 tests against temporary SQLite databases and a controlled updater adapter. Coverage includes billing math and duplicate prevention, report privacy, backups and restore, recurrence, combined document transactions and reuse, confirmed permanent deletion with preserved document snapshots, student contact migration, CC scoping, and updater download/backup failures.
+`npm test` passes 34 tests against temporary SQLite databases and a controlled updater adapter. Coverage includes billing math and duplicate prevention, report privacy, backups and restore, recurrence, combined document transactions and reuse, confirmed permanent deletion with preserved document snapshots, student contact migration, CC scoping, and updater download/backup failures, automatic startup updates, bounded offline checks, class roster edits, class deletion, and legacy schedule migration on startup and backup restore.
 
 `npm run test:app` passes the original setup-to-report/payment workflow, including restart and restore. It also checks collapsed student details and the absence of rate fields in lessons.
 
@@ -31,3 +31,9 @@ The Windows release workflow completed successfully for tag `v1.1.1` at commit `
 A staged updater-enabled test build marked `1.0.9` fetched the public GitHub feed, offered `1.1.1`, downloaded and verified the released installer, created its SQLite safety backup, installed silently, and relaunched with `--updated`. The test profile matched the pre-install backup exactly. The controller's close-event wait timed out after the install had completed; completion was independently verified from the installed package version, replacement process, installer checksum, and database comparison.
 
 The released installed executable passed `scripts/verify-feedback.mjs`, including context-menu actions. Evidence is in `verification/installed-1.1.1/result.json` and `verification/live-update/result.json`. The original user profile was then opened in installed 1.1.1 and compared against its pre-upgrade backup; existing records and preferences were preserved. The app was left open on its main screen.
+
+## Class groups and startup updates
+
+`scripts/verify-classes.mjs` passes against the Electron app: create a group without a schedule, select its students when recording a lesson, adjust lesson attendance without changing the group, preserve each family’s rate, add a weekly schedule, change its roster while retaining completed attendance, reuse today’s scheduled lesson, and delete through the native context menu. Screenshots were reviewed at standard and minimum window sizes. Startup progress makes the main screen inert; an update error restores access.
+
+The full existing application and feedback verification scripts also pass after replacing Schedule with Classes. Release installation and real automatic-update results are recorded below after publishing.

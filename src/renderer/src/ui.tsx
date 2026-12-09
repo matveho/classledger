@@ -38,7 +38,12 @@ export function useRecordMenu(
   return (
     event: Pick<MouseEvent, 'preventDefault' | 'stopPropagation' | 'target'> | null,
     request: ContextMenuRequest,
-    options: { open?: () => void; deleted?: () => void; voided?: () => void } = {},
+    options: {
+      open?: () => void
+      deleted?: () => void
+      voided?: () => void
+      record?: () => void
+    } = {},
   ) => {
     event?.preventDefault()
     event?.stopPropagation()
@@ -50,10 +55,11 @@ export function useRecordMenu(
         editable: !!target?.closest('input,textarea,[contenteditable="true"]'),
       })
       if (action === 'open') options.open?.()
+      if (action === 'record') options.record?.()
       if (action === 'delete') {
         const description =
-          request.kind === 'series'
-            ? 'this weekly class and its future scheduled lessons'
+          request.kind === 'series' || request.kind === 'class'
+            ? 'this class and its future scheduled lessons'
             : request.kind === 'student'
               ? 'this student and their lesson history'
               : request.kind === 'family'
@@ -69,6 +75,7 @@ export function useRecordMenu(
             student: 'deleteStudent',
             family: 'deleteFamily',
             series: 'deleteSeries',
+            class: 'deleteClass',
           } as const
         )[request.kind]
         await mutate({ type, id: request.id })

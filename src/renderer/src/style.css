@@ -313,6 +313,7 @@ summary {
 .record-row > button:first-child {
   flex: 1;
   min-width: 0;
+  border-bottom: 0;
 }
 .delete-record {
   flex: 0 0 auto;

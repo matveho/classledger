@@ -193,7 +193,9 @@ else {
                 ? state.students
                 : c.kind === 'family'
                   ? state.families
-                  : state.series
+                  : c.kind === 'class'
+                    ? state.classes
+                    : state.series
         if (!list.some((r) => r.id === c.id)) throw new Error('Record not found.')
         return new Promise<ContextAction | null>((resolve) => {
           let selected: ContextAction | null = null
@@ -221,6 +223,14 @@ else {
               ]
             : []
           if (!c.editing) items.push(item(c.kind === 'document' ? 'Open' : 'Edit', 'open'))
+          if (c.kind === 'class' && !c.editing)
+            items.push(
+              item(
+                'Record lesson',
+                'record',
+                !!state.classes.find((group) => group.id === c.id)?.studentIds.length,
+              ),
+            )
           if (c.kind === 'document') {
             const doc = state.documents.find((d) => d.id === c.id)!
             if (!doc.voidedAt) {

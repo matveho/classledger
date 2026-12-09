@@ -180,11 +180,14 @@ try {
   await contextClick(page.locator('.document-row').filter({ hasText: 'Jordan Rivera' }), 'Delete…')
   await contextClick(page.locator('.document-row').filter({ hasText: 'CL-0001' }), 'Delete…')
   await expect(page.locator('.document-row')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Schedule', exact: true }).click()
-  await page.getByRole('button', { name: 'Add weekly class' }).click()
-  await page.getByRole('button', { name: 'Save schedule' }).click()
+  await page.getByRole('button', { name: 'Classes', exact: true }).click()
+  await page.getByRole('button', { name: 'New class' }).click()
+  await page.getByLabel('Jordan Rivera', { exact: true }).check()
+  await page.getByLabel('Weekly schedule', { exact: true }).check()
+  await page.getByLabel('Class name').fill('Programming workshop')
+  await page.getByRole('button', { name: 'Save class' }).click()
   await contextClick(page.locator('.list-row'), 'Delete…')
-  await expect(page.getByRole('button', { name: /Delete weekly class:/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Delete class:/ })).toHaveCount(0)
   await page.getByRole('button', { name: 'Close dialog' }).click()
   await page.getByRole('button', { name: 'Students', exact: true }).click()
   await contextClick(page.locator('.student-row'), 'Delete…')
@@ -198,7 +201,8 @@ try {
       final.students.length +
       final.lessons.length +
       final.documents.length +
-      final.series.length,
+      final.series.length +
+      final.classes.length,
   ).toBe(0)
   expect(errors).toEqual([])
   writeFileSync(

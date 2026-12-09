@@ -61,6 +61,153 @@ function fixture(t: { after: (fn: () => void) => void }) {
   })
   return { store, path }
 }
+
+test('class rosters are reusable without a schedule and reject missing or duplicate students', (t) => {
+  const { store } = fixture(t)
+  const value = { id: 'class', name: 'Python club', studentIds: ['student'] }
+  store.mutate({ type: 'class', value, schedule: null })
+  assert.deepEqual(store.get().classes, [value])
+  assert.equal(store.get().lessons.length, 0)
+  const before = store.get()
+  for (const studentIds of [['missing'], ['student', 'student']]) {
+    assert.throws(
+      () => store.mutate({ type: 'class', value: { ...value, studentIds }, schedule: null }),
+      /Invalid class students/,
+    )
+    assert.deepEqual(store.get(), before)
+  }
+})
+
+test('class edits update future schedules, preserve completed attendance and documents, and delete cleanly', (t) => {
+  const { store } = fixture(t)
+  const value = { id: 'class', name: 'Python club', studentIds: ['student'] }
+  const schedule = {
+    id: 'weekly',
+    classId: 'class',
+    title: value.name,
+    studentIds: value.studentIds,
+    weekday: new Date().getDay(),
+    time: '16:00',
+    duration: 60,
+    startDate: localDay(),
+    endDate: '',
+    active: true,
+  }
+  store.mutate({ type: 'class', value, schedule })
+  const completed = {
+    ...store.get().lessons[0],
+    status: 'completed' as const,
+    work: 'Shared practice',
+    privateNotes: 'Private',
+  }
+  store.mutate({ type: 'lesson', value: completed })
+  store.mutate({
+    type: 'reportInvoice',
+    studentId: 'student',
+    from: completed.date,
+    to: completed.date,
+    message: 'Hello',
+    creditCents: 0,
+    notes: '',
+    dueDate: addDays(completed.date, 14),
+  })
+  const saved = store.get().documents
+  store.mutate({
+    type: 'student',
+    value: { id: 'second', familyId: 'family', name: 'Second student', archived: false },
+  })
+  store.mutate({
+    type: 'class',
+    value: { ...value, name: 'Robotics', studentIds: ['student', 'second'] },
+    schedule: { ...schedule, time: '17:00' },
+  })
+  const state = store.get()
+  assert.deepEqual(
+    state.lessons.find((l) => l.id === completed.id),
+    { ...completed, scheduleCancelled: false },
+  )
+  assert.ok(
+    state.lessons
+      .filter((l) => l.status === 'scheduled')
+      .every((l) => l.classId === value.id && l.participants.length === 2 && l.time === '17:00'),
+  )
+  assert.deepEqual(state.documents, saved)
+  store.mutate({ type: 'deleteClass', id: value.id })
+  assert.equal(store.get().classes.length, 0)
+  assert.equal(store.get().series.length, 0)
+  assert.equal(store.get().lessons.length, 1)
+  assert.equal(store.get().lessons[0].classId, '')
+  assert.equal(store.get().lessons[0].seriesId, '')
+  assert.deepEqual(store.get().documents, saved)
+  assert.equal(store.materialize().lessons.length, 1)
+})
+
+test('removing a schedule retains its class and deleting the last student leaves an editable empty group', (t) => {
+  const { store } = fixture(t)
+  const value = { id: 'class', name: 'Python club', studentIds: ['student'] }
+  const schedule = {
+    id: 'weekly',
+    title: value.name,
+    studentIds: value.studentIds,
+    weekday: new Date().getDay(),
+    time: '16:00',
+    duration: 60,
+    startDate: localDay(),
+    endDate: '',
+    active: true,
+  }
+  store.mutate({ type: 'class', value, schedule })
+  store.mutate({ type: 'class', value, schedule: null })
+  assert.equal(store.get().classes.length, 1)
+  assert.equal(store.get().series.length + store.get().lessons.length, 0)
+  store.mutate({ type: 'class', value, schedule })
+  store.mutate({ type: 'deleteStudent', id: 'student' })
+  assert.deepEqual(store.get().classes[0].studentIds, [])
+  assert.equal(store.get().series.length + store.get().lessons.length, 0)
+  store.mutate({ type: 'deleteClass', id: value.id })
+  assert.equal(store.get().classes.length, 0)
+})
+
+test('legacy schedules migrate on startup and restore without changing lesson history', (t) => {
+  const { store, path } = fixture(t)
+  store.mutate({
+    type: 'series',
+    value: {
+      id: 'weekly',
+      title: 'Original class',
+      weekday: new Date().getDay(),
+      time: '16:00',
+      duration: 60,
+      startDate: localDay(),
+      endDate: '',
+      studentIds: ['student'],
+      active: true,
+    },
+  })
+  const original = store.get()
+  const legacy = JSON.parse(JSON.stringify(original))
+  delete legacy.classes
+  legacy.series.forEach((s: { classId?: string }) => delete s.classId)
+  legacy.lessons.forEach((l: { classId?: string }) => delete l.classId)
+  const oldBackup = join(path, 'legacy.sqlite')
+  store.backup(oldBackup)
+  const db = new DatabaseSync(oldBackup)
+  db.prepare('UPDATE ledger SET json=? WHERE id=1').run(JSON.stringify(legacy))
+  db.close()
+  store.restore(oldBackup)
+  assert.deepEqual(store.get(), original)
+  assert.deepEqual(store.materialize(), original)
+  store.close()
+  const current = new DatabaseSync(join(path, 'classledger.sqlite'))
+  current.prepare('UPDATE ledger SET json=? WHERE id=1').run(JSON.stringify(legacy))
+  current.close()
+  const reopened = new Store(path)
+  try {
+    assert.deepEqual(reopened.get(), original)
+  } finally {
+    reopened.close()
+  }
+})
 function lesson(id = 'lesson', date = '2026-11-06'): Lesson {
   return {
     id,
@@ -69,6 +216,7 @@ function lesson(id = 'lesson', date = '2026-11-06'): Lesson {
     duration: 90,
     status: 'completed',
     seriesId: '',
+    classId: '',
     makeupFor: '',
     topic: 'Genetic algorithms',
     work: 'Built a population simulator and compared mutation rates.',
