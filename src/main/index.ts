@@ -256,6 +256,16 @@ else {
         () => {
           quitting = false
         },
+        (version) => {
+          if (!Notification.isSupported()) return
+          const notification = new Notification({
+            title: 'Updating ClassLedger',
+            body: `Installing version ${version}. ClassLedger will restart automatically when it is ready.`,
+            icon: join(resources(), 'icon.png'),
+          })
+          notification.on('click', show)
+          notification.show()
+        },
       )
       handle('updateStatus', () => updates.state)
       handle('checkUpdate', () => updates.check())
@@ -380,14 +390,12 @@ else {
       tray.on('click', show)
       if (process.env.ELECTRON_RENDERER_URL) await window.loadURL(process.env.ELECTRON_RENDERER_URL)
       else await window.loadFile(join(__dirname, '../renderer/index.html'))
+      void updates.start()
       if (!process.argv.includes('--hidden') || !store.get().settings.notifications) show()
       applyLoginPreference()
       timer = setInterval(remind, 60_000)
       powerMonitor.on('resume', remind)
       setTimeout(remind, 2500)
-      setTimeout(() => {
-        void updates.check()
-      }, 10_000)
       updateTimer = setInterval(
         () => {
           void updates.check()

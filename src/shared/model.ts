@@ -244,6 +244,7 @@ export type Info = {
   notificationError: string
 }
 export type UpdateStatus = {
+  startup: boolean
   status:
     | 'idle'
     | 'checking'

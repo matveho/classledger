@@ -4,17 +4,38 @@ import type { UpdateStatus } from '../../shared/model'
 export function useUpdates() {
   const [update, setUpdate] = useState<UpdateStatus>({
     status: 'idle',
+    startup: true,
     version: '',
     percent: 0,
     error: '',
   })
   useEffect(() => {
-    const off = window.ledger.onUpdate(setUpdate)
+    let received = false
+    let active = true
+    const apply = (status: UpdateStatus) => {
+      received = true
+      if (active) setUpdate(status)
+    }
+    const unsubscribe = window.ledger.onUpdate(apply)
     window.ledger
       .updateStatus()
-      .then(setUpdate)
-      .catch(() => {})
-    return off
+      .then((status) => {
+        if (active && !received) setUpdate(status)
+      })
+      .catch(() => {
+        if (active && !received)
+          setUpdate({
+            status: 'error',
+            startup: false,
+            version: '',
+            percent: 0,
+            error: 'Could not check for updates.',
+          })
+      })
+    return () => {
+      active = false
+      unsubscribe()
+    }
   }, [])
   return update
 }

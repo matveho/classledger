@@ -44,7 +44,8 @@ type View =
 
 export default function App() {
   const update = useUpdates()
-  const updating = update.status === 'downloading' || update.status === 'installing'
+  const updating =
+    update.startup || update.status === 'downloading' || update.status === 'installing'
   const [state, setState] = useState<State | null>(null),
     [view, setView] = useState<View | null>(null),
     [error, setError] = useState(''),
@@ -157,18 +158,21 @@ export default function App() {
   }
   return (
     <UiContext value={{ state, busy, error, message, run, mutate, close, notice: setMessage }}>
-      {['available', 'downloading', 'installing', 'error'].includes(update.status) ? (
+      {update.startup ||
+      ['available', 'downloading', 'installing', 'error'].includes(update.status) ? (
         <div className="update-banner" role="status">
           <span>
             {update.status === 'downloading'
-              ? `Downloading update · ${update.percent}%`
+              ? `Updating to ${update.version} · ${update.percent}% · ClassLedger will restart automatically`
               : update.status === 'installing'
                 ? 'Restarting ClassLedger…'
                 : update.status === 'error'
                   ? update.error
-                  : `ClassLedger ${update.version} is available`}
+                  : update.startup
+                    ? 'Checking for updates…'
+                    : `ClassLedger ${update.version} is available`}
           </span>
-          {update.status === 'available' ? (
+          {update.status === 'available' && !update.startup ? (
             <button
               disabled={busy || !!view}
               onClick={() => {
