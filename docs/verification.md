@@ -36,8 +36,12 @@ The released installed executable passed `scripts/verify-feedback.mjs`, includin
 
 `scripts/verify-classes.mjs` passes against the Electron app: create a group without a schedule, select its students when recording a lesson, adjust lesson attendance without changing the group, preserve each family’s rate, add a weekly schedule, change its roster while retaining completed attendance, reuse today’s scheduled lesson, and delete through the native context menu. Screenshots were reviewed at standard and minimum window sizes. Startup progress makes the main screen inert; an update error restores access.
 
-The full existing application and feedback verification scripts also pass after replacing Schedule with Classes. Release installation and real automatic-update results are recorded below after publishing.
+The full existing application and feedback verification scripts also pass after replacing Schedule with Classes. The live automatic-update check for 1.2.0 was interrupted and was not confirmed at that time.
 
 ## Lesson completion regression
 
 `scripts/verify-lesson-completion.mjs` reproduced the 1.2.0 bug: opening a past scheduled lesson from To finish left Scheduled selected. With the fix it passes recording from To finish, reopening previously saved notes from the lesson list, explicitly retaining Scheduled, retaining Cancelled, keeping future planning notes scheduled, saving a form after its lesson ends, clearing finished lesson reminders, and preserving the result after restart. Unit tests check the end-time boundary across midnight.
+
+## Released package 1.2.1
+
+Windows release workflow `49452881592` succeeded for `v1.2.1` at `1428d6c`. The public installer matches its published SHA-256: `af7ab9e4683642cd66c6ed6378f1c3459ec6d8dab11ffd426225c1016bf881c7`. Its extracted packaged executable passed `scripts/verify-lesson-completion.mjs` using an isolated profile, including restart persistence. The public update manifest advertises 1.2.1. This check did not replace or close the user’s running installation; existing installations receive the fix through the normal update flow.
