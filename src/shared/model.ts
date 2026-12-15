@@ -460,14 +460,21 @@ export function studentCc(state: State, documents: Document[]): string[] {
     })
 }
 
+export function lessonHasEnded(
+  lesson: Pick<Lesson, 'date' | 'time' | 'duration'>,
+  now = new Date(),
+): boolean {
+  const end = new Date(`${lesson.date}T${lesson.time}:00`).getTime() + lesson.duration * 60000
+  return end <= now.getTime()
+}
+
 export function pendingTasks(state: State, now = new Date()): Task[] {
   const today = localDay(now),
     tasks: Task[] = [],
     claims = claimedPairs(state)
   for (const l of state.lessons) {
-    const end = new Date(`${l.date}T${l.time}:00`).getTime() + l.duration * 60000
     if (
-      (l.status === 'scheduled' && end <= now.getTime()) ||
+      (l.status === 'scheduled' && lessonHasEnded(l, now)) ||
       (l.status === 'completed' && (!l.topic.trim() || !l.work.trim()))
     )
       tasks.push({

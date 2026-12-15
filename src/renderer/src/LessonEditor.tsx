@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   claimedPairs,
   formatDate,
+  lessonHasEnded,
   localDay,
   type Lesson,
   type Participant,
@@ -48,6 +49,13 @@ export function LessonEditor({ initial, classId = '' }: { initial?: Lesson; clas
           participants: group?.studentIds.map((id) => participant(state, id)) || [],
         },
   )
+  const [statusChosen, setStatusChosen] = useState(false)
+  // Recording a lesson after it ends implies completion unless the teacher chooses otherwise.
+  // Re-evaluate on save as the class may end while this form is open.
+  const recordingStatus = (): Lesson['status'] =>
+    !statusChosen && lesson.status === 'scheduled' && lessonHasEnded(lesson)
+      ? 'completed'
+      : lesson.status
   const set = <K extends keyof Lesson>(key: K, value: Lesson[K]) =>
     setLesson((l) => ({ ...l, [key]: value }))
   const update = (id: string, patch: Partial<Participant>) =>
@@ -115,7 +123,7 @@ export function LessonEditor({ initial, classId = '' }: { initial?: Lesson; clas
         onSubmit={(e) => {
           e.preventDefault()
           run(async () => {
-            await mutate({ type: 'lesson', value: lesson })
+            await mutate({ type: 'lesson', value: { ...lesson, status: recordingStatus() } })
             close()
           })
         }}
@@ -153,9 +161,12 @@ export function LessonEditor({ initial, classId = '' }: { initial?: Lesson; clas
             />
             <Select
               label="Status"
-              value={lesson.status}
+              value={recordingStatus()}
               disabled={locked}
-              onChange={(v) => set('status', v as Lesson['status'])}
+              onChange={(v) => {
+                setStatusChosen(true)
+                set('status', v as Lesson['status'])
+              }}
             >
               <option value="completed">Completed</option>
               <option value="scheduled">Scheduled</option>

@@ -9,6 +9,7 @@ import {
   addDays,
   balance,
   localDay,
+  lessonHasEnded,
   pendingTasks,
   previousMonth,
   linkedInvoice,
@@ -61,6 +62,29 @@ function fixture(t: { after: (fn: () => void) => void }) {
   })
   return { store, path }
 }
+
+test('lesson completion and reminders use the full duration, including across midnight', (t) => {
+  const { store } = fixture(t)
+  const scheduled = {
+    ...lesson(),
+    date: '2026-12-14',
+    time: '23:30',
+    duration: 90,
+    status: 'scheduled' as const,
+  }
+  store.mutate({ type: 'lesson', value: scheduled })
+  for (const [now, ended] of [
+    ['2026-12-14T23:29:00', false],
+    ['2026-12-15T00:59:59', false],
+    ['2026-12-15T01:00:00', true],
+  ] as const) {
+    assert.equal(lessonHasEnded(scheduled, new Date(now)), ended)
+    assert.equal(
+      pendingTasks(store.get(), new Date(now)).some((t) => t.key === 'lesson:lesson'),
+      ended,
+    )
+  }
+})
 
 test('class rosters are reusable without a schedule and reject missing or duplicate students', (t) => {
   const { store } = fixture(t)

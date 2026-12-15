@@ -14,7 +14,7 @@ Choose **Record lesson** next to a class, or select a **Class** in the lesson ed
 
 ## After a lesson
 
-Open a scheduled lesson or choose **Record lesson**. Set its status to **Completed**, confirm its duration and attendance, and write a short shared summary. Expand a student’s **Attendance & progress** section when you want to record progress, practice needs, or next steps. It is folded by default. Rates are set in the family editor, not in the lesson form.
+Open a scheduled lesson or choose **Record lesson**. Once its scheduled end time has passed, the editor selects **Completed** automatically, including when you open it from **To finish**. Confirm the duration and attendance, write a short shared summary, and save. You can explicitly choose **Scheduled** or **Cancelled** when appropriate; future lessons remain scheduled. Completed lessons leave **To finish** once they have a topic and shared summary. Expand a student’s **Attendance & progress** section when you want to record progress, practice needs, or next steps. It is folded by default. Rates are set in the family editor, not in the lesson form.
 
 Use the private class or student notes for information that should remain in the app. They are excluded from report generation, PDFs, and copied email text.
 

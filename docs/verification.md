@@ -1,10 +1,10 @@
 # Release verification
 
-Target: ClassLedger 1.2.0, Windows x64. Source verification completed on Windows 11 on December 8, 2026.
+Target: ClassLedger 1.2.1, Windows x64. Source verification completed on Windows 11 on December 14, 2026.
 
 ## Automated coverage
 
-`npm test` passes 34 tests against temporary SQLite databases and a controlled updater adapter. Coverage includes billing math and duplicate prevention, report privacy, backups and restore, recurrence, combined document transactions and reuse, confirmed permanent deletion with preserved document snapshots, student contact migration, CC scoping, and updater download/backup failures, automatic startup updates, bounded offline checks, class roster edits, class deletion, and legacy schedule migration on startup and backup restore.
+`npm test` passes 35 tests against temporary SQLite databases and a controlled updater adapter. Coverage includes billing math and duplicate prevention, report privacy, backups and restore, recurrence, combined document transactions and reuse, confirmed permanent deletion with preserved document snapshots, student contact migration, CC scoping, and updater download/backup failures, automatic startup updates, bounded offline checks, class roster edits, class deletion, and legacy schedule migration on startup and backup restore.
 
 `npm run test:app` passes the original setup-to-report/payment workflow, including restart and restore. It also checks collapsed student details and the absence of rate fields in lessons.
 
@@ -37,3 +37,7 @@ The released installed executable passed `scripts/verify-feedback.mjs`, includin
 `scripts/verify-classes.mjs` passes against the Electron app: create a group without a schedule, select its students when recording a lesson, adjust lesson attendance without changing the group, preserve each family’s rate, add a weekly schedule, change its roster while retaining completed attendance, reuse today’s scheduled lesson, and delete through the native context menu. Screenshots were reviewed at standard and minimum window sizes. Startup progress makes the main screen inert; an update error restores access.
 
 The full existing application and feedback verification scripts also pass after replacing Schedule with Classes. Release installation and real automatic-update results are recorded below after publishing.
+
+## Lesson completion regression
+
+`scripts/verify-lesson-completion.mjs` reproduced the 1.2.0 bug: opening a past scheduled lesson from To finish left Scheduled selected. With the fix it passes recording from To finish, reopening previously saved notes from the lesson list, explicitly retaining Scheduled, retaining Cancelled, keeping future planning notes scheduled, saving a form after its lesson ends, clearing finished lesson reminders, and preserving the result after restart. Unit tests check the end-time boundary across midnight.
